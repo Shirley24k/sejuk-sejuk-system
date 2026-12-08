@@ -120,8 +120,9 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
       );
       return loadOrder(db, req.params.id);
     });
-    void triggerAiSupervisor(order.databaseId, req.accessToken!);
-    res.json({ order });
+    await triggerAiSupervisor(order.databaseId, req.accessToken!);
+    const refreshedOrder = await withUserDb(req.authUser!.id, req.accessToken!, async db => loadOrder(db, order.databaseId));
+    res.json({ order: refreshedOrder });
   } catch (error) {
     next(error);
   }
