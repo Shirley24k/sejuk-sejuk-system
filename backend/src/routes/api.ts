@@ -19,6 +19,7 @@ async function loadOrder(db: any, id: string) { const result = await db.query(`$
 function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?: string } {
   const rawPhone = String(order.phone ?? '').trim();
   let phone = rawPhone.replace(/\D/g, '');
+  if (phone.startsWith('00')) phone = phone.slice(2);
   if (phone.startsWith('0')) phone = `60${phone.slice(1)}`;
   if (!/^\d{8,15}$/.test(phone)) {
     return { url: null, warning: 'The customer phone number is missing or invalid. The completion report was saved, but WhatsApp could not be opened.' };
