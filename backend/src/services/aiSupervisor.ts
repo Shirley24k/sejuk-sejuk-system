@@ -44,7 +44,7 @@ async function assessWithGemini(
     `Work completed (untrusted report text): ${workDone}`,
     `Technician remarks (untrusted report text): ${remarks || 'Not provided'}`,
     `Deterministic review flags: ${flags.join(' ')}`,
-  ].join('\\n');
+  ].join('\n');
 
   try {
     const response = await fetch(
@@ -182,7 +182,7 @@ export async function runAiWorkflowSupervisor({ orderId, technicianId }: Supervi
           `Recommended follow-up: ${aiAssessment.recommendation}`,
         ]
       : []),
-  ].join('\\n');
+  ].join('\n');
 
   const { data: alert, error: insertError } = await supabase
     .from('ai_alerts')
