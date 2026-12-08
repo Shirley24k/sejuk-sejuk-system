@@ -72,7 +72,7 @@ Deno.serve(async (req) => {
         flags.push(`Extra charges of RM ${extraCharges.toFixed(2)} were added to an order with a zero quoted price.`);
       }
     }
-    if (!hasPhotoEvidence) flags.push('The job was completed without any photo evidence. Video or PDF attachments do not count as photo evidence.');
+    if (attachments.length === 0) flags.push('The completion report was submitted without any supporting attachments.');
 
     if (flags.length === 0) {
       return json({ flagged: false, message: 'No workflow issues were detected for this job.', rule_flags: [] });
