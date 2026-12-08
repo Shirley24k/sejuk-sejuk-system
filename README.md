@@ -53,7 +53,9 @@ SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
 DATABASE_URL=YOUR_SUPABASE_POSTGRES_CONNECTION_STRING
 GEMINI_API_KEY=YOUR_GEMINI_API_KEY
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
 ```
 
 `DATABASE_URL` and `GEMINI_API_KEY` are server-only secrets. Never put them in a `VITE_` variable, commit `backend/.env`, or expose them to the browser. Use the Supabase Session Pooler or direct database connection details from Project Settings → Database.
@@ -137,7 +139,8 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 | PATCH | `/api/orders/:id/assignment` | Admin | Assign technician |
 | PATCH | `/api/orders/:id/status` | Technician / Manager, transition checked | Start, review, or close order |
 | POST | `/api/orders/:id/completion` | Assigned Technician | Submit service report and mark Job Done atomically |
-| POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query |
+| POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query + grounded response generation |
+| PATCH | `/api/ai/alerts/:id` | Admin / Manager | Acknowledge or resolve a workflow alert |
 
 ## Security notes
 
@@ -145,12 +148,32 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - SQL statements are parameterized.
 - Multi-step order operations run inside PostgreSQL transactions.
 - PostgreSQL RLS is enabled and remains active because the API executes requests as the `authenticated` database role with the verified user's claims.
-- The service-role key is not used by the API.
+- The service-role key is used only inside the isolated server-side AI Workflow Supervisor service; ordinary API requests continue to use authenticated-user database access.
 - Gemini receives the question for intent classification; it does not receive database credentials or generate executable SQL. The backend maps supported intents to fixed parameterized queries.
 
 ## Current limitations / next milestones
 
 - Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
-- WhatsApp notifications and AI Workflow Supervisor triggers remain to be implemented.
+- The AI Workflow Supervisor checks completed jobs for extra charges at least 50% of the quoted price and completion reports with no supporting attachments. It creates review alerts for Admin and Manager users, displayed inside the affected service order details. A report with no attachments is flagged; supported PDF/video uploads remain valid evidence.
+- WhatsApp notifications remain to be implemented.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.
+
+## AI Workflow Supervisor deployment
+
+The AI Workflow Supervisor runs as a dedicated service inside the Express backend (`backend/src/services/aiSupervisor.ts`). After a technician submits a completion report, Express runs deterministic business checks, then optionally sends the report context and detected flags to Gemini for a neutral explanation and recommended follow-up. Express stores the alert in the existing `ai_alerts` table.
+
+Configure these server-only values in `backend/.env`:
+
+```env
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash-lite
+AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
+```
+
+The service-role key is used only by the isolated server-side supervisor service to read the completed order and insert alerts because technicians must not receive permission to create or read AI alerts. Never expose this key through a `VITE_` variable or commit it. The ordinary API continues to use authenticated-user database access for normal workflows.
+
+`AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5` means extra charges at least 50% of the quoted price trigger a review. A zero-quoted-price order with positive extra charges is also flagged. Missing-evidence alerts are generated only when there are no attachments; supported PDF/video uploads count as evidence. Deterministic rules decide whether an alert is needed. Gemini adds contextual explanation and a recommended follow-up; if Gemini is unavailable or not configured, the deterministic alert is still created.
+
+No database migration or Supabase Edge Function deployment is required. The existing `ai_alerts` table and its Admin/Manager RLS policies are reused.
