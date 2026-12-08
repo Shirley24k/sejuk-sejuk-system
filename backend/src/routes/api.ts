@@ -229,31 +229,31 @@ const supportedIntents = ['active_jobs_count','jobs_completed_today','technician
 
 function questionMatchesSupportedIntent(question: string, intent: typeof supportedIntents[number], technicianName?: string | null): boolean {
   const normalized = question.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
-  const mentionsJobs = /\\b(jobs?|work orders?)\\b/.test(normalized);
-  const mentionsCompleted = /\\b(completed|finished|done)\\b/.test(normalized);
-  const mentionsTechnician = /\\btechnicians?\\b/.test(normalized);
+  const mentionsJobs = /\b(jobs?|work orders?)\b/.test(normalized);
+  const mentionsCompleted = /\b(completed|finished|done)\b/.test(normalized);
+  const mentionsTechnician = /\btechnicians?\b/.test(normalized);
 
   switch (intent) {
     case 'active_jobs_count':
       return mentionsJobs
-        && /\\b(active|currently active|open|ongoing|in progress|assigned|pending|outstanding)\\b/.test(normalized)
-        && /\\b(how many|count|number of|total)\\b/.test(normalized);
+        && /\b(active|currently active|open|ongoing|in progress|assigned|pending|outstanding)\b/.test(normalized)
+        && /\b(how many|count|number of|total)\b/.test(normalized);
     case 'jobs_completed_today':
       return mentionsJobs
         && mentionsCompleted
-        && /\\b(today|today s|this day)\\b/.test(normalized);
+        && /\b(today|today s|this day)\b/.test(normalized);
     case 'technician_job_ranking':
       return mentionsTechnician
         && mentionsJobs
         && mentionsCompleted
-        && /\\b(rank|ranking|ranked|leaderboard|top|best)\\b/.test(normalized);
+        && /\b(rank|ranking|ranked|leaderboard|top|best)\b/.test(normalized);
     case 'completed_jobs_by_technician':
       return mentionsTechnician
         && mentionsJobs
         && mentionsCompleted
         && Boolean(technicianName?.trim());
     case 'completed_revenue':
-      return /\\b(revenue|earnings|income|sales|total amount|sum|total collected)\\b/.test(normalized)
+      return /\b(revenue|earnings|income|sales|total amount|sum|total collected)\b/.test(normalized)
         && (mentionsCompleted || mentionsJobs);
     default:
       return false;
