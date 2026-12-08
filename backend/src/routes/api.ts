@@ -226,6 +226,39 @@ async function generateGroundedAiAnswer(apiKey: string, model: string, question:
   return result.data.answer;
 }
 const supportedIntents = ['active_jobs_count','jobs_completed_today','technician_job_ranking','completed_jobs_by_technician','completed_revenue'] as const;
+
+function questionMatchesSupportedIntent(question: string, intent: typeof supportedIntents[number], technicianName?: string | null): boolean {
+  const normalized = question.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+  const mentionsJobs = /\\b(jobs?|work orders?)\\b/.test(normalized);
+  const mentionsCompleted = /\\b(completed|finished|done)\\b/.test(normalized);
+  const mentionsTechnician = /\\btechnicians?\\b/.test(normalized);
+
+  switch (intent) {
+    case 'active_jobs_count':
+      return mentionsJobs
+        && /\\b(active|currently active|open|ongoing|in progress|assigned|pending|outstanding)\\b/.test(normalized)
+        && /\\b(how many|count|number of|total)\\b/.test(normalized);
+    case 'jobs_completed_today':
+      return mentionsJobs
+        && mentionsCompleted
+        && /\\b(today|today s|this day)\\b/.test(normalized);
+    case 'technician_job_ranking':
+      return mentionsTechnician
+        && mentionsJobs
+        && mentionsCompleted
+        && /\\b(rank|ranking|ranked|leaderboard|top|best)\\b/.test(normalized);
+    case 'completed_jobs_by_technician':
+      return mentionsTechnician
+        && mentionsJobs
+        && mentionsCompleted
+        && Boolean(technicianName?.trim());
+    case 'completed_revenue':
+      return /\\b(revenue|earnings|income|sales|total amount|sum|total collected)\\b/.test(normalized)
+        && (mentionsCompleted || mentionsJobs);
+    default:
+      return false;
+  }
+}
 api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,next)=>{try{
   const question=z.string().trim().min(3).max(500).parse(req.body.question);
   const apiKey=process.env.GEMINI_API_KEY;
@@ -251,7 +284,7 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
     throw Object.assign(new Error(`Gemini request failed (HTTP ${response.status}, ${providerStatus}). Check the backend log for the provider diagnostic.`),{status});
   }
   const body:any=await response.json();const raw=body.candidates?.[0]?.content?.parts?.[0]?.text;if(!raw)throw Object.assign(new Error('Gemini returned an empty response.'),{status:502});
-  const parsed=JSON.parse(raw);if(!supportedIntents.includes(parsed.intent))return res.status(422).json({error:'That question is outside the supported operations query scope.'});
+  const parsed=JSON.parse(raw);if(!supportedIntents.includes(parsed.intent)||!questionMatchesSupportedIntent(question,parsed.intent,parsed.technician_name))return res.status(422).json({error:'That question is outside the supported operations query scope.'});
   const now=new Date();const start=new Date(now);const end=new Date(now);const period=parsed.period||'this_month';
   if(period==='today'){start.setUTCHours(0,0,0,0);end.setTime(start.getTime());end.setUTCDate(end.getUTCDate()+1);}else if(period==='this_week'||period==='last_week'){start.setUTCHours(0,0,0,0);const day=(start.getUTCDay()+6)%7;start.setUTCDate(start.getUTCDate()-day-(period==='last_week'?7:0));end.setTime(start.getTime());end.setUTCDate(end.getUTCDate()+7);}else{start.setUTCDate(1);start.setUTCHours(0,0,0,0);if(period==='last_month')start.setUTCMonth(start.getUTCMonth()-1);end.setTime(start.getTime());end.setUTCMonth(end.getUTCMonth()+1);}
   const data=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{
