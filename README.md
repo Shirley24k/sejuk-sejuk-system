@@ -53,7 +53,7 @@ SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
 DATABASE_URL=YOUR_SUPABASE_POSTGRES_CONNECTION_STRING
 GEMINI_API_KEY=YOUR_GEMINI_API_KEY
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 `DATABASE_URL` and `GEMINI_API_KEY` are server-only secrets. Never put them in a `VITE_` variable, commit `backend/.env`, or expose them to the browser. Use the Supabase Session Pooler or direct database connection details from Project Settings → Database.
