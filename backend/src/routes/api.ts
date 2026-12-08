@@ -11,7 +11,7 @@ api.use(authenticate);
 const serviceTypes = ['Aircond cleaning','Repair','Installation','Gas refill','Inspection'] as const;
 const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
 async function triggerAiSupervisor(orderId: string, accessToken: string) {
-  const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, '');
+  const supabaseUrl = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
   if (!supabaseUrl || !anonKey) {
     console.warn('[AI supervisor] Skipped: SUPABASE_URL or SUPABASE_ANON_KEY is not configured.');
