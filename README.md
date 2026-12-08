@@ -148,7 +148,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - SQL statements are parameterized.
 - Multi-step order operations run inside PostgreSQL transactions.
 - PostgreSQL RLS is enabled and remains active because the API executes requests as the `authenticated` database role with the verified user's claims.
-- The service-role key is not used by the API.
+- The service-role key is used only inside the isolated server-side AI Workflow Supervisor service; ordinary API requests continue to use authenticated-user database access.
 - Gemini receives the question for intent classification; it does not receive database credentials or generate executable SQL. The backend maps supported intents to fixed parameterized queries.
 
 ## Current limitations / next milestones
