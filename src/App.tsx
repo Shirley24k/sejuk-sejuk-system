@@ -99,6 +99,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [aiBusy, setAiBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [completionFiles, setCompletionFiles] = useState<File[]>([]);
+  const [completionWhatsAppUrl, setCompletionWhatsAppUrl] = useState<string | null>(null);
 
   async function refreshData(showSpinner = false) {
     if (showSpinner) setLoading(true);
@@ -191,21 +192,46 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
 
   async function handleCompletion(order: ServiceOrder, form: FormData) {
     if (role !== 'Technician' || busy) return;
+
+    // Open a tab during the user gesture so browsers do not block the later
+    // WhatsApp redirect while the report and evidence are being saved.
+    const whatsappWindow = window.open('about:blank', '_blank');
+    if (whatsappWindow) {
+      whatsappWindow.document.title = 'Preparing WhatsApp';
+      whatsappWindow.document.body.textContent = 'Your completion report is being saved. Preparing WhatsApp…';
+    }
+
+    setCompletionWhatsAppUrl(null);
     setBusy(true);
     try {
-      const updated = await submitCompletionReport(order, {
+      const result = await submitCompletionReport(order, {
         workDone: String(form.get('workDone') || ''),
         extraCharges: Number(form.get('extra') || 0),
         remarks: String(form.get('remarks') || ''),
         attachments: completionFiles,
       });
+      const updated = result.order;
       setOrders((current) => current.map((item) => item.databaseId === updated.databaseId ? updated : item));
       setSelected(updated);
       setCompletionFiles([]);
-      notify('Completion report saved successfully');
+
+      if (result.whatsappUrl) {
+        if (whatsappWindow) {
+          whatsappWindow.location.href = result.whatsappUrl;
+          notify('Completion saved. Review the WhatsApp message and press Send.');
+        } else {
+          setCompletionWhatsAppUrl(result.whatsappUrl);
+          notify('Completion saved. Allow pop-ups or use the WhatsApp link in the order.');
+        }
+      } else {
+        whatsappWindow?.close();
+        notify(result.whatsappWarning ?? 'Completion saved, but WhatsApp could not be opened.');
+      }
       await refreshData();
-    } catch (err) { notify(err instanceof Error ? err.message : 'Unable to submit completion report.'); }
-    finally { setBusy(false); }
+    } catch (err) {
+      whatsappWindow?.close();
+      notify(err instanceof Error ? err.message : 'Unable to submit completion report.');
+    } finally { setBusy(false); }
   }
 
   async function handleAiAlertStatus(alert: AiAlert, status: 'Acknowledged' | 'Resolved') {
@@ -302,6 +328,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
         </div>
         <button className="primary-btn" type="submit" disabled={busy}><CheckCircle2 size={16}/> {busy ? 'Uploading & saving…' : 'Submit report'}</button>
       </form>}
+      {role === 'Technician' && completionWhatsAppUrl && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Completion saved. WhatsApp did not open automatically.</span><a href={completionWhatsAppUrl} target="_blank" rel="noreferrer">Open WhatsApp</a></div>}
       <div className="modal-actions">{role === 'Technician' && selected.status === 'Assigned' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'In Progress')}>Start job</button>}{role === 'Manager' && selected.status === 'Job Done' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before approving this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Reviewed')}>Review and approve</button></span>}{role === 'Manager' && selected.status === 'Reviewed' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before closing this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Closed')}>Close order</button></span>}<button className="secondary-btn" onClick={() => { setSelected(null); setCompletionFiles([]); }}>Close</button></div>
     </div></div>}
 
