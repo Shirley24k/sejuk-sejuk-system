@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, AirVent, ArrowUpRight, BarChart3, Bell, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, Settings, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
+import { Activity, AirVent, ArrowUpRight, BarChart3, Bell, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, Settings, ShieldAlert, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Session } from '@supabase/supabase-js';
 import StatCard from './components/StatCard';
@@ -8,8 +8,8 @@ import Login from './components/Login';
 import { getCurrentProfile, signOut, type UserProfile } from './lib/authService';
 import { askOperationsAssistant } from './lib/ai';
 import { hasSupabase, supabase } from './lib/supabase';
-import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAuditLogs, fetchOrders, fetchTechnicians, submitCompletionReport } from './lib/orderService';
-import type { AiMessage, AuditEntry, OrderStatus, Role, ServiceAttachment, ServiceOrder, ServiceType, Technician } from './types';
+import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAiAlerts, fetchAuditLogs, fetchOrders, fetchTechnicians, submitCompletionReport, updateAiAlertStatus } from './lib/orderService';
+import type { AiAlert, AiMessage, AuditEntry, OrderStatus, Role, ServiceAttachment, ServiceOrder, ServiceType, Technician } from './types';
 
 const statuses: OrderStatus[] = ['New', 'Assigned', 'In Progress', 'Job Done', 'Reviewed', 'Closed'];
 const serviceTypes: ServiceType[] = ['Aircond cleaning', 'Repair', 'Installation', 'Gas refill', 'Inspection'];
@@ -84,6 +84,10 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
   const [team, setTeam] = useState<Technician[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [aiAlerts, setAiAlerts] = useState<AiAlert[]>([]);
+  const [alertsLoading, setAlertsLoading] = useState(false);
+  const [alertsError, setAlertsError] = useState('');
+  const [alertBusyId, setAlertBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,6 +121,17 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
 
   useEffect(() => { void refreshData(true); }, []);
 
+  useEffect(() => {
+    if (page !== 'AI Alerts' || role === 'Technician') return;
+    let active = true;
+    setAlertsLoading(true);
+    setAlertsError('');
+    fetchAiAlerts().then((items) => { if (active) setAiAlerts(items); })
+      .catch((error: unknown) => { if (active) setAlertsError(error instanceof Error ? error.message : 'Unable to load AI alerts.'); })
+      .finally(() => { if (active) setAlertsLoading(false); });
+    return () => { active = false; };
+  }, [page, role]);
+
   const visibleOrders = useMemo(() => orders.filter((order) =>
     (filter === 'All' || order.status === filter) &&
     [order.id, order.customerName, order.technicianName ?? '', order.serviceType, order.address].join(' ').toLowerCase().includes(search.toLowerCase())
@@ -133,7 +148,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 3200); };
   const visibleNav = role === 'Technician'
     ? [['My Jobs', Wrench]] as const
-    : [['Overview', LayoutDashboard], ['Orders', ClipboardList], ['Technicians', Users], ['AI Assistant', Bot], ['Activity Log', Activity]] as const;
+    : [['Overview', LayoutDashboard], ['Orders', ClipboardList], ['Technicians', Users], ['AI Assistant', Bot], ['AI Alerts', ShieldAlert], ['Activity Log', Activity]] as const;
 
   async function handleCreateOrder(form: FormData) {
     if (role !== 'Admin' || busy) return;
@@ -206,6 +221,20 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     finally { setBusy(false); }
   }
 
+  async function handleAiAlertStatus(alert: AiAlert, status: 'Acknowledged' | 'Resolved') {
+    if (alertBusyId) return;
+    setAlertBusyId(alert.id);
+    try {
+      const updated = await updateAiAlertStatus(alert.id, status);
+      setAiAlerts((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+      notify(`Alert ${status.toLowerCase()}`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Unable to update AI alert.');
+    } finally {
+      setAlertBusyId(null);
+    }
+  }
+
   async function sendQuestion() {
     const query = question.trim();
     if (!query || aiBusy) return;
@@ -231,7 +260,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     <main className="main-area">
       <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-toggle" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{page}</strong></div></div><div className="topbar-right"><span className="connection-pill connected"><span/>Supabase live</span><button className="icon-btn notification-btn" onClick={() => notify('You are all caught up')}><Bell size={18}/><i/></button><div className="role-switch"><ShieldCheck size={16}/><span>{role}</span><ChevronDown size={14}/></div></div></header>
       <div className="page-content">
-        <div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p><h1>{page === 'Overview' ? `Good day, ${profile.full_name.split(' ')[0]} 👋` : page}</h1><p className="heading-sub">{page === 'Overview' ? 'Here’s what’s happening across your service operations.' : page === 'AI Assistant' ? 'Ask questions about your service operations using live business data.' : page === 'Orders' ? 'Manage service requests, assignments and job progress.' : page === 'My Jobs' ? 'Your assigned service jobs, ready for the field.' : page === 'Technicians' ? 'Your technician team and current workload.' : 'A traceable history of important system actions.'}</p></div>{role === 'Admin' && page !== 'AI Assistant' && <button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> Create order</button>}</div>
+        <div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p><h1>{page === 'Overview' ? `Good day, ${profile.full_name.split(' ')[0]} 👋` : page}</h1><p className="heading-sub">{page === 'Overview' ? 'Here’s what’s happening across your service operations.' : page === 'AI Assistant' ? 'Ask questions about your service operations using live business data.' : page === 'Orders' ? 'Manage service requests, assignments and job progress.' : page === 'My Jobs' ? 'Your assigned service jobs, ready for the field.' : page === 'Technicians' ? 'Your technician team and current workload.' : page === 'AI Alerts' ? 'Potential service completion issues detected by the workflow supervisor.' : 'A traceable history of important system actions.'}</p></div>{role === 'Admin' && page !== 'AI Assistant' && <button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> Create order</button>}</div>
         {loadError && <div className="data-error" role="alert"><strong>Unable to load live data.</strong><span>{loadError}</span><button className="secondary-btn" onClick={() => void refreshData(true)}>Retry</button></div>}
         {loading ? <div className="panel loading-panel">Loading live operational data…</div> : <>
           {page === 'Overview' && <>
@@ -243,6 +272,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
           {(page === 'Orders' || page === 'My Jobs') && <section className="panel orders-panel"><div className="orders-toolbar"><div className="search-box"><Search size={17}/><input placeholder="Search order, customer, technician…" value={search} onChange={(e) => setSearch(e.target.value)}/></div><select className="filter-select" value={filter} onChange={(e) => setFilter(e.target.value)}><option>All</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select><span className="result-count">{visibleOrders.length} orders</span></div><OrderTable orders={visibleOrders} onSelect={(order) => { setCompletionFiles([]); setSelected(order); setAssignTo(order.technicianId ?? ''); }}/></section>}
           {page === 'Technicians' && <div className="technician-grid">{team.map((technician, index) => { const assigned = orders.filter((order) => order.technicianId === technician.id); return <div className="panel technician-card" key={technician.id}><div className={`avatar large-avatar avatar-${index % 4}`}>{technician.name.slice(0, 1)}</div><h3>{technician.name}</h3><p>{technician.branch} branch</p><div className="tech-stats"><div><strong>{assigned.length}</strong><span>Total jobs</span></div><div><strong>{assigned.filter((o) => ['Job Done', 'Reviewed', 'Closed'].includes(o.status)).length}</strong><span>Completed</span></div><div><strong>{assigned.filter((o) => ['Assigned', 'In Progress'].includes(o.status)).length}</strong><span>Active</span></div></div><div className="tech-phone">{technician.phone}</div></div>; })}</div>}
           {page === 'AI Assistant' && (role === 'Admin' || role === 'Manager') && <div className="ai-layout"><section className="panel chat-panel"><div className="chat-header"><div className="ai-avatar"><Sparkles size={20}/></div><div><h2>Operations Assistant</h2><p><span className="online-dot"/> Gemini-powered · Grounded in operational data</p></div><span className="secure-label"><ShieldCheck size={14}/> Controlled queries</span></div><div className="chat-messages">{messages.map((message) => <div className={`message-row ${message.role}`} key={message.id}>{message.role === 'assistant' && <div className="message-avatar"><Bot size={16}/></div>}<div className="message-bubble"><p>{message.content}</p><time>{timeLabel(message.createdAt)}</time></div></div>)}{aiBusy && <div className="message-row assistant"><div className="message-avatar"><Bot size={16}/></div><div className="message-bubble typing">Gemini is thinking<span> ···</span></div></div>}</div><div className="suggestion-area"><span>TRY ASKING</span><div className="suggestions">{['How many jobs are active?', 'Which technician completed the most jobs?', 'What is our recorded revenue?'].map((suggestion) => <button key={suggestion} onClick={() => setQuestion(suggestion)}>{suggestion}</button>)}</div></div><form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendQuestion(); }}><input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about jobs, technicians or revenue…"/><button disabled={!question.trim() || aiBusy}><Send size={17}/></button></form><p className="chat-disclaimer">AI responses are based on authorized structured data. Verify important business decisions against source records.</p></section><aside className="ai-side"><div className="panel ai-info-card"><div className="info-icon"><ShieldCheck size={19}/></div><h3>Data-aware by design</h3><p>The assistant uses predefined query operations. Gemini does not receive direct database credentials or execute arbitrary SQL.</p><div className="info-divider"/><div className="info-point"><Check size={15}/> Role-aware access checks</div><div className="info-point"><Check size={15}/> Parameter validation</div><div className="info-point"><Check size={15}/> Answers grounded in records</div></div><div className="panel supported-card"><h3>Supported topics</h3><div className="topic-item"><ClipboardList size={16}/> Job counts and status</div><div className="topic-item"><Users size={16}/> Technician performance</div><div className="topic-item"><BarChart3 size={16}/> Completed-job revenue</div><div className="topic-item"><CalendarDays size={16}/> Date-range comparisons</div></div></aside></div>}
+          {page === 'AI Alerts' && <section className="panel activity-panel ai-alerts-panel"><div className="panel-heading"><div><h2>Workflow review alerts</h2><p>Potential issues detected in completed service jobs</p></div><span className="result-count">{aiAlerts.filter((item) => item.status === 'Open').length} open</span></div>{alertsLoading ? <p className="empty-state">Loading AI alerts…</p> : alertsError ? <div className="data-error"><span>{alertsError}</span><button className="secondary-btn" onClick={() => { setPage(''); window.setTimeout(() => setPage('AI Alerts'), 0); }}>Retry</button></div> : aiAlerts.length === 0 ? <p className="empty-state">No workflow issues have been detected.</p> : aiAlerts.map((alert) => <article className="ai-alert-row" key={alert.id}><div className={`ai-alert-icon severity-${alert.severity}`}><ShieldAlert size={17}/></div><div className="ai-alert-content"><div className="ai-alert-title"><strong>{alert.title}</strong><span className={`alert-severity severity-${alert.severity}`}>{alert.severity}</span><span className={`alert-status status-${alert.status.toLowerCase()}`}>{alert.status}</span></div><p>{alert.explanation}</p><span className="ai-alert-meta">Order {alert.order_no} · {timeLabel(alert.created_at)}</span><div className="ai-alert-actions">{alert.status === 'Open' && <button className="secondary-btn" disabled={alertBusyId === alert.id} onClick={() => void handleAiAlertStatus(alert, 'Acknowledged')}>Acknowledge</button>}{alert.status !== 'Resolved' && <button className="text-link" disabled={alertBusyId === alert.id} onClick={() => void handleAiAlertStatus(alert, 'Resolved')}>Resolve</button>}</div></div></article>)}</section>}
           {page === 'Activity Log' && <section className="panel activity-panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Important actions recorded by the system</p></div><span className="result-count">{audit.length} events</span></div>{audit.map((entry) => <div className="audit-row" key={entry.id}><div className="audit-icon"><Activity size={16}/></div><div className="audit-content"><strong>{entry.action}</strong><span>{entry.orderId} · by {entry.actor}</span></div><time>{timeLabel(entry.at)}</time></div>)}{audit.length === 0 && <p className="empty-state">No activity has been recorded yet.</p>}</section>}
         </>}
       </div>
