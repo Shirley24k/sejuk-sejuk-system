@@ -54,6 +54,8 @@ SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
 DATABASE_URL=YOUR_SUPABASE_POSTGRES_CONNECTION_STRING
 GEMINI_API_KEY=YOUR_GEMINI_API_KEY
 GEMINI_MODEL=gemini-3.5-flash-lite
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
 ```
 
 `DATABASE_URL` and `GEMINI_API_KEY` are server-only secrets. Never put them in a `VITE_` variable, commit `backend/.env`, or expose them to the browser. Use the Supabase Session Pooler or direct database connection details from Project Settings → Database.
@@ -138,7 +140,6 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 | PATCH | `/api/orders/:id/status` | Technician / Manager, transition checked | Start, review, or close order |
 | POST | `/api/orders/:id/completion` | Assigned Technician | Submit service report and mark Job Done atomically |
 | POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query + grounded response generation |
-| GET | `/api/ai/alerts` | Admin / Manager | List workflow supervisor alerts |
 | PATCH | `/api/ai/alerts/:id` | Admin / Manager | Acknowledge or resolve a workflow alert |
 
 ## Security notes
@@ -160,20 +161,19 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 
 ## AI Workflow Supervisor deployment
 
-The Express API invokes the `ai-supervisor` Supabase Edge Function after a technician successfully submits a completion report. The Edge Function validates the technician's identity and order assignment, then uses the service role internally to inspect the completed order and create an alert when a rule is triggered.
+The AI Workflow Supervisor runs as a dedicated service inside the Express backend (`backend/src/services/aiSupervisor.ts`). After a technician submits a completion report, Express runs deterministic business checks, then optionally sends the report context and detected flags to Gemini for a neutral explanation and recommended follow-up. Express stores the alert in the existing `ai_alerts` table.
 
-Deploy the function from the repository root after linking the Supabase CLI to your project:
+Configure these server-only values in `backend/.env`:
 
-```bash
-supabase functions deploy ai-supervisor
+```env
+SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+GEMINI_MODEL=gemini-3.5-flash-lite
+AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
 ```
 
-Set these Edge Function secrets in Supabase (the Supabase URL, anon key, and service-role key are supplied by the Edge Function runtime):
+The service-role key is used only by the isolated server-side supervisor service to read the completed order and insert alerts because technicians must not receive permission to create or read AI alerts. Never expose this key through a `VITE_` variable or commit it. The ordinary API continues to use authenticated-user database access for normal workflows.
 
-```bash
-supabase secrets set GEMINI_API_KEY=YOUR_GEMINI_API_KEY GEMINI_MODEL=gemini-3.5-flash-lite AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
-```
+`AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5` means extra charges at least 50% of the quoted price trigger a review. A zero-quoted-price order with positive extra charges is also flagged. Missing-evidence alerts are generated only when there are no attachments; supported PDF/video uploads count as evidence. Deterministic rules decide whether an alert is needed. Gemini adds contextual explanation and a recommended follow-up; if Gemini is unavailable or not configured, the deterministic alert is still created.
 
-`AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5` means extra charges at least 50% of the quoted price trigger a review. A zero-quoted-price order with positive extra charges is also flagged. The supervisor uses deterministic rules for detection; Gemini only provides a neutral explanation when configured. If Gemini is unavailable, the rule-based alert is still created.
-
-No database migration is required for this feature because the existing `ai_alerts` table and its Admin/Manager RLS policies are reused.
+No database migration or Supabase Edge Function deployment is required. The existing `ai_alerts` table and its Admin/Manager RLS policies are reused.
