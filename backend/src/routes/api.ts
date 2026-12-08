@@ -22,8 +22,70 @@ const createSchema=z.object({customerName:z.string().trim().min(1).max(160),phon
 api.post('/orders',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const input=createSchema.parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{if(input.technicianId){const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[input.technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});}const customer=await db.query('insert into public.customers(name,phone,address) values($1,$2,$3) returning id',[input.customerName,input.phone,input.address]);const orderNo=`SS-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;const inserted=await db.query(`insert into public.orders(order_no,customer_id,technician_id,problem_description,service_type,quoted_price,admin_notes,status,created_by,assigned_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $3::uuid is null then null else now() end) returning id`,[orderNo,customer.rows[0].id,input.technicianId,input.problem,input.serviceType,input.quotedPrice,input.adminNotes||null,input.technicianId?'Assigned':'New',req.authUser!.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[inserted.rows[0].id,'Service order created',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,inserted.rows[0].id);});res.status(201).json({order});}catch(e){next(e);}});
 api.patch('/orders/:id/assignment',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const {technicianId}=z.object({technicianId:z.string().uuid()}).parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});const updated=await db.query("update public.orders set technician_id=$1,status='Assigned',assigned_at=now(),updated_at=now() where id=$2 and status in ('New','Assigned') returning id",[technicianId,req.params.id]);if(!updated.rowCount)throw Object.assign(new Error('Only New or Assigned orders can be assigned.'),{status:409});await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,'Technician assigned',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
 api.patch('/orders/:id/status',async(req:AuthedRequest,res,next)=>{try{const status=z.enum(['In Progress','Reviewed','Closed']).parse(req.body.status);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const old=await db.query('select id,status,technician_id from public.orders where id=$1 for update',[req.params.id]);if(!old.rowCount)throw Object.assign(new Error('Order not found.'),{status:404});const current=old.rows[0].status;const allowed=req.profile!.role==='Technician'?current==='Assigned'&&status==='In Progress':req.profile!.role==='Manager'?((current==='Job Done'&&status==='Reviewed')||(current==='Reviewed'&&status==='Closed')):false;if(!allowed)throw Object.assign(new Error('This status transition is not permitted for your role.'),{status:403});if(req.profile!.role==='Technician'){const linked=await db.query('select profile_id from public.technicians where profile_id=$1 and profile_id=$2',[old.rows[0].technician_id,req.authUser!.id]);if(!linked.rowCount)throw Object.assign(new Error('You can only start your own assigned jobs.'),{status:403});}await db.query("update public.orders set status=$1::public.order_status,started_at=case when $1::public.order_status='In Progress'::public.order_status then now() else started_at end,reviewed_at=case when $1::public.order_status='Reviewed'::public.order_status then now() else reviewed_at end,closed_at=case when $1::public.order_status='Closed'::public.order_status then now() else closed_at end,updated_at=now() where id=$2",[status,req.params.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,`Status changed to ${status}`,req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
-const reportSchema=z.object({workDone:z.string().trim().min(3).max(5000),extraCharges:z.number().finite().min(0),remarks:z.string().max(3000).optional().default('')});
-api.post('/orders/:id/completion',allowRoles('Technician'),async(req:AuthedRequest,res,next)=>{try{const input=reportSchema.parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const found=await db.query('select id,technician_id,quoted_price,status from public.orders where id=$1 for update',[req.params.id]);if(!found.rowCount)throw Object.assign(new Error('Order not found.'),{status:404});const row=found.rows[0];const linked=await db.query('select profile_id from public.technicians where profile_id=$1 and profile_id=$2',[row.technician_id,req.authUser!.id]);if(!linked.rowCount)throw Object.assign(new Error('You can only complete your own assigned jobs.'),{status:403});if(row.status!=='In Progress')throw Object.assign(new Error('Start the job before submitting a completion report.'),{status:409});const final=Number(row.quoted_price)+input.extraCharges;await db.query('insert into public.service_reports(order_id,technician_id,work_done,extra_charges,final_amount,remarks) values($1,$2,$3,$4,$5,$6)',[req.params.id,row.technician_id,input.workDone,input.extraCharges,input.remarks||null,final]);await db.query("update public.orders set status='Job Done',completed_at=now(),updated_at=now() where id=$1",[req.params.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,'Completion report submitted',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
+const attachmentSchema = z.object({
+  storagePath: z.string().min(1).max(1000),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'application/pdf']),
+  sizeBytes: z.number().int().positive().max(20 * 1024 * 1024),
+});
+
+const reportSchema = z.object({
+  workDone: z.string().trim().min(3).max(5000),
+  extraCharges: z.number().finite().min(0),
+  remarks: z.string().max(3000).optional().default(''),
+  attachments: z.array(attachmentSchema).max(6).default([]),
+});
+
+api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedRequest, res, next) => {
+  try {
+    const input = reportSchema.parse(req.body);
+    const order = await withUserDb(req.authUser!.id, req.accessToken!, async db => {
+      const found = await db.query(
+        'select id, technician_id, quoted_price, status from public.orders where id = $1 for update',
+        [req.params.id],
+      );
+      if (!found.rowCount) throw Object.assign(new Error('Order not found.'), { status: 404 });
+
+      const row = found.rows[0];
+      if (row.technician_id !== req.authUser!.id) {
+        throw Object.assign(new Error('You can only complete your own assigned jobs.'), { status: 403 });
+      }
+      if (row.status !== 'In Progress') {
+        throw Object.assign(new Error('Start the job before submitting a completion report.'), { status: 409 });
+      }
+
+      const expectedPrefix = `${req.authUser!.id}/${req.params.id}/`;
+      for (const attachment of input.attachments) {
+        if (!attachment.storagePath.startsWith(expectedPrefix) || attachment.storagePath.includes('..') || attachment.storagePath.includes('\\')) {
+          throw Object.assign(new Error('An attachment has an invalid storage path.'), { status: 400 });
+        }
+      }
+
+      const finalAmount = Number(row.quoted_price) + input.extraCharges;
+      await db.query(
+        'insert into public.service_reports(order_id, technician_id, work_done, extra_charges, final_amount, remarks) values($1, $2, $3, $4, $5, $6)',
+        [req.params.id, row.technician_id, input.workDone, input.extraCharges, input.remarks || null, finalAmount],
+      );
+
+      for (const attachment of input.attachments) {
+        await db.query(
+          'insert into public.service_attachments(order_id, storage_path, file_name, mime_type, size_bytes, uploaded_by) values($1, $2, $3, $4, $5, $6)',
+          [req.params.id, attachment.storagePath, attachment.fileName, attachment.mimeType, attachment.sizeBytes, req.authUser!.id],
+        );
+      }
+
+      await db.query("update public.orders set status = 'Job Done', completed_at = now(), updated_at = now() where id = $1", [req.params.id]);
+      await db.query(
+        'insert into public.audit_logs(order_id, action, actor_id, actor_name, metadata) values($1, $2, $3, $4, $5::jsonb)',
+        [req.params.id, 'Completion report submitted', req.authUser!.id, req.profile!.full_name, JSON.stringify({ attachment_count: input.attachments.length })],
+      );
+      return loadOrder(db, req.params.id);
+    });
+    res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
 
 
 const supportedIntents = ['active_jobs_count','jobs_completed_today','technician_job_ranking','completed_jobs_by_technician','completed_revenue'] as const;
