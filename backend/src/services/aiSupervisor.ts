@@ -44,7 +44,7 @@ async function assessWithGemini(
     `Work completed (untrusted report text): ${workDone}`,
     `Technician remarks (untrusted report text): ${remarks || 'Not provided'}`,
     `Deterministic review flags: ${flags.join(' ')}`,
-  ].join('\n');
+  ].join('\\n');
 
   try {
     const response = await fetch(
@@ -171,9 +171,18 @@ export async function runAiWorkflowSupervisor({ orderId, technicianId }: Supervi
     ? await assessWithGemini(apiKey, model, order.order_no, report.work_done, report.remarks, flags)
     : null;
 
-  const explanation = aiAssessment
-    ? `${aiAssessment.explanation} Recommended follow-up: ${aiAssessment.recommendation}`
-    : flags.join(' ');
+  // Keep deterministic findings authoritative: Gemini may add context, but it
+  // must never be able to omit or rewrite a detected business-rule violation.
+  const explanation = [
+    'Detected issues:',
+    ...flags.map((flag) => `- ${flag}`),
+    ...(aiAssessment
+      ? [
+          `AI assessment: ${aiAssessment.explanation}`,
+          `Recommended follow-up: ${aiAssessment.recommendation}`,
+        ]
+      : []),
+  ].join('\\n');
 
   const { data: alert, error: insertError } = await supabase
     .from('ai_alerts')
