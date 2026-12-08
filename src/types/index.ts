@@ -40,3 +40,9 @@ export interface AiAlert {
   status: 'Open' | 'Acknowledged' | 'Resolved';
   created_at: string;
 }
+
+export interface CompletionSubmissionResult {
+  order: ServiceOrder;
+  whatsappUrl: string | null;
+  whatsappWarning: string | null;
+}

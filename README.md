@@ -138,7 +138,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 | POST | `/api/orders` | Admin | Create customer and order atomically |
 | PATCH | `/api/orders/:id/assignment` | Admin | Assign technician |
 | PATCH | `/api/orders/:id/status` | Technician / Manager, transition checked | Start, review, or close order |
-| POST | `/api/orders/:id/completion` | Assigned Technician | Submit service report and mark Job Done atomically |
+| POST | `/api/orders/:id/completion` | Assigned Technician | Submit service report, mark Job Done atomically, and return a WhatsApp deep link |
 | POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query + grounded response generation |
 | PATCH | `/api/ai/alerts/:id` | Admin / Manager | Acknowledge or resolve a workflow alert |
 
@@ -158,6 +158,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - Managers can acknowledge an alert to record that it has been seen, then resolve it after investigation and follow-up.
 - A Manager cannot review/approve a `Job Done` order or close a `Reviewed` order while any associated AI alert remains unresolved (`Open` or `Acknowledged`). The frontend disables the relevant action and shows a hover tooltip; the Express API independently enforces the same rule.
 - The AI Workflow Supervisor's eight functional test scenarios and end-to-end workflow were tested on the merged `main` branch.
+- After a Technician successfully submits a completion report, the API returns a customer-specific WhatsApp deep link with a pre-filled completion message. The Technician's browser opens WhatsApp so the Technician can review and manually send it. A missing/invalid phone number or blocked pop-up does not affect the saved completion.
 
 ## AI Workflow Supervisor
 
@@ -199,6 +200,6 @@ The following scenarios were exercised: extra charges above the threshold; charg
 
 ## Current limitations / next milestones
 
-- WhatsApp notifications remain to be implemented.
+- WhatsApp uses a `wa.me` deep link and requires the Technician to press Send; automatic delivery, message status tracking and a shared company sender number require a WhatsApp Business Platform integration.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Continue testing with separate Admin, Manager and Technician accounts, including RLS behavior, before using real company data.
