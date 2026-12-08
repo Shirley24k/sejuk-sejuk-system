@@ -228,33 +228,35 @@ async function generateGroundedAiAnswer(apiKey: string, model: string, question:
 const supportedIntents = ['active_jobs_count','jobs_completed_today','technician_job_ranking','completed_jobs_by_technician','completed_revenue'] as const;
 
 function questionMatchesSupportedIntent(question: string, intent: typeof supportedIntents[number], technicianName?: string | null): boolean {
-  const normalized = question.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normalized = normalize(question);
+  const normalizedTechnicianName = technicianName ? normalize(technicianName) : '';
   const mentionsJobs = /\b(jobs?|work orders?)\b/.test(normalized);
-  const mentionsCompleted = /\b(complete|completed|finish|finished|done)\b/.test(normalized);
+  const mentionsCompleted = /\b(complete|completed|completes|completing|finish|finished|finishes|done)\b/.test(normalized);
   const mentionsTechnician = /\btechnicians?\b/.test(normalized);
+  const mentionsTimePeriod = /\b(today|this week|last week|this month|last month)\b/.test(normalized);
 
   switch (intent) {
     case 'active_jobs_count':
       return mentionsJobs
-        && /\b(active|currently active|open|ongoing|in progress|assigned|pending|outstanding)\b/.test(normalized)
+        && /\b(active|open|ongoing|in progress|assigned|pending|outstanding)\b/.test(normalized)
         && /\b(how many|count|number of|total)\b/.test(normalized);
     case 'jobs_completed_today':
       return mentionsJobs
         && mentionsCompleted
-        && /\b(today|today s|this day)\b/.test(normalized);
+        && /\btoday\b/.test(normalized);
     case 'technician_job_ranking':
       return mentionsTechnician
         && mentionsJobs
         && mentionsCompleted
-        && /\b(rank|ranking|ranked|leaderboard|top|best)\b/.test(normalized);
+        && /\b(rank|ranking|ranked|leaderboard|top|best|most|highest)\b/.test(normalized);
     case 'completed_jobs_by_technician':
-      return mentionsTechnician
-        && mentionsJobs
+      return mentionsJobs
         && mentionsCompleted
-        && Boolean(technicianName?.trim());
+        && Boolean(normalizedTechnicianName)
+        && normalized.includes(normalizedTechnicianName);
     case 'completed_revenue':
-      return /\b(revenue|earnings|income|sales|total amount|sum|total collected)\b/.test(normalized)
-        && (mentionsCompleted || mentionsJobs);
+      return /\b(revenue|earnings|income|sales|total amount|sum|total collected)\b/.test(normalized);
     default:
       return false;
   }
