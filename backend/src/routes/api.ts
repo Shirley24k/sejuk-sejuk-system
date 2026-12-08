@@ -113,8 +113,23 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
   if(!apiKey)return res.status(503).json({error:'Gemini is not configured. Add GEMINI_API_KEY to backend/.env.'});
   const model=process.env.GEMINI_MODEL||'gemini-2.5-flash';
   const prompt=`Classify the user's operational question into exactly one supported intent. Do not answer. Return JSON only with intent, period, and optional technician_name. Supported intents: active_jobs_count (count Assigned and In Progress jobs), jobs_completed_today (count completed jobs today), technician_job_ranking (rank technicians by completed jobs), completed_jobs_by_technician (list completed jobs for a named technician), completed_revenue (sum final amounts for completed jobs). Period must be today, this_week, last_week, this_month, or last_month. If no period is specified use this_month. Extract technician_name only if explicitly named. Question: ${question}`;
-  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
-  if(!response.ok)throw Object.assign(new Error('Gemini could not interpret the question. Please rephrase it.'),{status:502});
+  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
+  if(!response.ok){
+    const responseText=await response.text();
+    let providerMessage=responseText;
+    let providerStatus='UNKNOWN';
+    try{
+      const providerBody=JSON.parse(responseText);
+      providerMessage=providerBody?.error?.message??responseText;
+      providerStatus=providerBody?.error?.status??'UNKNOWN';
+    }catch{
+      // Keep a bounded text excerpt for non-JSON gateway/proxy responses.
+    }
+    const diagnostic={model,httpStatus:response.status,providerStatus,providerMessage:String(providerMessage).slice(0,1200)};
+    console.error('[Gemini API request failed]',JSON.stringify(diagnostic));
+    const status=response.status===429?503:502;
+    throw Object.assign(new Error(`Gemini request failed (HTTP ${response.status}, ${providerStatus}). Check the backend log for the provider diagnostic.`),{status});
+  }
   const body:any=await response.json();const raw=body.candidates?.[0]?.content?.parts?.[0]?.text;if(!raw)throw Object.assign(new Error('Gemini returned an empty response.'),{status:502});
   const parsed=JSON.parse(raw);if(!supportedIntents.includes(parsed.intent))return res.status(422).json({error:'That question is outside the supported operations query scope.'});
   const now=new Date();const start=new Date(now);const end=new Date(now);const period=parsed.period||'this_month';
