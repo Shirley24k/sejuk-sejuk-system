@@ -151,17 +151,34 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - The service-role key is used only inside the isolated server-side AI Workflow Supervisor service; ordinary API requests continue to use authenticated-user database access.
 - Gemini receives the question for intent classification; it does not receive database credentials or generate executable SQL. The backend maps supported intents to fixed parameterized queries.
 
-## Current limitations / next milestones
+## Implemented workflow features
 
-- Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
-- The AI Workflow Supervisor checks completed jobs for extra charges at least 50% of the quoted price and completion reports with no supporting attachments. It creates review alerts for Admin and Manager users, displayed inside the affected service order details. A report with no attachments is flagged; supported PDF/video uploads remain valid evidence.
-- WhatsApp notifications remain to be implemented.
-- AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
-- Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.
+- Technicians can upload up to six private service-evidence files per completion report (JPG, PNG, WebP, MP4 or PDF; maximum 20 MB per file). Admin and Manager users can view image previews, play videos, open documents and download evidence using short-lived signed URLs.
+- The AI Workflow Supervisor reviews completion reports for configured extra-charge thresholds and missing supporting attachments. Alerts are shown inside the affected service order details for Admin and Manager users.
+- Managers can acknowledge an alert to record that it has been seen, then resolve it after investigation and follow-up.
+- A Manager cannot review/approve a `Job Done` order or close a `Reviewed` order while any associated AI alert remains unresolved (`Open` or `Acknowledged`). The frontend disables the relevant action and shows a hover tooltip; the Express API independently enforces the same rule.
+- The AI Workflow Supervisor's eight functional test scenarios and end-to-end workflow were tested on the merged `main` branch.
 
-## AI Workflow Supervisor deployment
+## AI Workflow Supervisor
 
-The AI Workflow Supervisor runs as a dedicated service inside the Express backend (`backend/src/services/aiSupervisor.ts`). After a technician submits a completion report, Express runs deterministic business checks, then optionally sends the report context and detected flags to Gemini for a neutral explanation and recommended follow-up. Express stores the alert in the existing `ai_alerts` table.
+### Workflow
+
+1. A Technician submits a completion report for an assigned job.
+2. The Express API saves the report, evidence metadata and `Job Done` status.
+3. The server-side supervisor reads the completed order and evaluates deterministic business rules.
+4. If a rule is triggered, the supervisor optionally asks Gemini for additional context and a practical recommended follow-up.
+5. An alert is saved to the existing `ai_alerts` table and appears in the service order details for Admin and Manager users.
+6. An Admin or Manager acknowledges the alert, investigates it, and resolves it when the issue has been addressed.
+7. A Manager can review/approve the order and subsequently close it only after every alert for that order is resolved.
+
+### Detection rules and severity
+
+- **High extra charges:** Extra charges equal to or exceed the configured proportion of the quoted price. The default threshold is 50% (`0.5`). A zero-quoted-price order with positive extra charges is also flagged.
+- **Missing evidence:** A report with zero attachments is flagged. Any supported attachment (image, video or PDF) counts as evidence; the rule does not require a photo specifically.
+- **Combined findings:** When more than one rule is triggered, every deterministic finding is retained in the alert explanation. Gemini may add context and a recommended follow-up, but cannot remove or rewrite the deterministic findings.
+- **Severity:** The alert is High when the quoted price is zero and extra charges are positive, or when extra charges are at least 100% of the quoted price. Other generated alerts are Medium.
+
+### Configuration
 
 Configure these server-only values in `backend/.env`:
 
@@ -172,8 +189,16 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
 ```
 
-The service-role key is used only by the isolated server-side supervisor service to read the completed order and insert alerts because technicians must not receive permission to create or read AI alerts. Never expose this key through a `VITE_` variable or commit it. The ordinary API continues to use authenticated-user database access for normal workflows.
+The service-role key is used only by the isolated server-side supervisor service to read the completed order and insert alerts because technicians must not receive permission to create or read AI alerts. Never expose this key through a `VITE_` variable or commit it. Ordinary API requests continue to use authenticated-user database access.
 
-`AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5` means extra charges at least 50% of the quoted price trigger a review. A zero-quoted-price order with positive extra charges is also flagged. Missing-evidence alerts are generated only when there are no attachments; supported PDF/video uploads count as evidence. Deterministic rules decide whether an alert is needed. Gemini adds contextual explanation and a recommended follow-up; if Gemini is unavailable or not configured, the deterministic alert is still created.
+If Gemini is unavailable or not configured, deterministic detection and alert creation still work; the alert contains the deterministic findings without the optional AI assessment. The service reuses the existing `ai_alerts` table and its Admin/Manager RLS policies. No Supabase Edge Function deployment or new database migration is required for this implementation.
 
-No database migration or Supabase Edge Function deployment is required. The existing `ai_alerts` table and its Admin/Manager RLS policies are reused.
+### Verification
+
+The following scenarios were exercised: extra charges above the threshold; charges exactly at the threshold; no attachments; PDF-only evidence; video-only evidence; normal completion; positive extra charges against a zero quote; and simultaneous extra-charge and missing-evidence findings. The user also completed an end-to-end test on the merged `main` branch.
+
+## Current limitations / next milestones
+
+- WhatsApp notifications remain to be implemented.
+- AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
+- Continue testing with separate Admin, Manager and Technician accounts, including RLS behavior, before using real company data.
