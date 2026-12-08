@@ -137,7 +137,9 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 | PATCH | `/api/orders/:id/assignment` | Admin | Assign technician |
 | PATCH | `/api/orders/:id/status` | Technician / Manager, transition checked | Start, review, or close order |
 | POST | `/api/orders/:id/completion` | Assigned Technician | Submit service report and mark Job Done atomically |
-| POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query |
+| POST | `/api/ai/query` | Admin / Manager | Gemini intent classification + controlled SQL query + grounded response generation |
+| GET | `/api/ai/alerts` | Admin / Manager | List workflow supervisor alerts |
+| PATCH | `/api/ai/alerts/:id` | Admin / Manager | Acknowledge or resolve a workflow alert |
 
 ## Security notes
 
@@ -151,6 +153,27 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 ## Current limitations / next milestones
 
 - Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
-- WhatsApp notifications and AI Workflow Supervisor triggers remain to be implemented.
+- The AI Workflow Supervisor checks completed jobs for extra charges at least 50% of the quoted price and missing photo evidence. It creates review alerts for Admin and Manager users; video and PDF files do not count as photo evidence.
+- WhatsApp notifications remain to be implemented.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.
+
+## AI Workflow Supervisor deployment
+
+The Express API invokes the `ai-supervisor` Supabase Edge Function after a technician successfully submits a completion report. The Edge Function validates the technician's identity and order assignment, then uses the service role internally to inspect the completed order and create an alert when a rule is triggered.
+
+Deploy the function from the repository root after linking the Supabase CLI to your project:
+
+```bash
+supabase functions deploy ai-supervisor
+```
+
+Set these Edge Function secrets in Supabase (the Supabase URL, anon key, and service-role key are supplied by the Edge Function runtime):
+
+```bash
+supabase secrets set GEMINI_API_KEY=YOUR_GEMINI_API_KEY GEMINI_MODEL=gemini-3.5-flash-lite AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5
+```
+
+`AI_SUPERVISOR_EXTRA_CHARGE_THRESHOLD=0.5` means extra charges at least 50% of the quoted price trigger a review. A zero-quoted-price order with positive extra charges is also flagged. The supervisor uses deterministic rules for detection; Gemini only provides a neutral explanation when configured. If Gemini is unavailable, the rule-based alert is still created.
+
+No database migration is required for this feature because the existing `ai_alerts` table and its Admin/Manager RLS policies are reused.
