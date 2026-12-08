@@ -230,7 +230,7 @@ const supportedIntents = ['active_jobs_count','jobs_completed_today','technician
 function questionMatchesSupportedIntent(question: string, intent: typeof supportedIntents[number], technicianName?: string | null): boolean {
   const normalized = question.toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();
   const mentionsJobs = /\b(jobs?|work orders?)\b/.test(normalized);
-  const mentionsCompleted = /\b(completed|finished|done)\b/.test(normalized);
+  const mentionsCompleted = /\b(complete|completed|finish|finished|done)\b/.test(normalized);
   const mentionsTechnician = /\btechnicians?\b/.test(normalized);
 
   switch (intent) {
