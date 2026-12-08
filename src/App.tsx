@@ -341,12 +341,12 @@ function ServiceEvidenceGallery({ attachments }: { attachments: ServiceAttachmen
 
     async function createLinks() {
       const links = await Promise.all(attachments.map(async (attachment) => {
-        const { data: viewData, error: viewError } = await client.storage
+        const { data: viewData, error: viewError } = await client!.storage
           .from('service-evidence')
           .createSignedUrl(attachment.storagePath, 5 * 60);
         if (viewError) throw viewError;
 
-        const { data: downloadData, error: downloadError } = await client.storage
+        const { data: downloadData, error: downloadError } = await client!.storage
           .from('service-evidence')
           .createSignedUrl(attachment.storagePath, 5 * 60, { download: attachment.fileName });
         if (downloadError) throw downloadError;
