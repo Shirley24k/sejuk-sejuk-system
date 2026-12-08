@@ -99,7 +99,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [aiBusy, setAiBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [completionFiles, setCompletionFiles] = useState<File[]>([]);
-  const [completionWhatsAppUrl, setCompletionWhatsAppUrl] = useState<string | null>(null);
+  const [completionWhatsApp, setCompletionWhatsApp] = useState<{ orderId: string; url: string } | null>(null);
 
   async function refreshData(showSpinner = false) {
     if (showSpinner) setLoading(true);
@@ -201,7 +201,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
       whatsappWindow.document.body.textContent = 'Your completion report is being saved. Preparing WhatsApp…';
     }
 
-    setCompletionWhatsAppUrl(null);
+    setCompletionWhatsApp(null);
     setBusy(true);
     try {
       const result = await submitCompletionReport(order, {
@@ -220,7 +220,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
           whatsappWindow.location.href = result.whatsappUrl;
           notify('Completion saved. Review the WhatsApp message and press Send.');
         } else {
-          setCompletionWhatsAppUrl(result.whatsappUrl);
+          setCompletionWhatsApp({ orderId: updated.databaseId, url: result.whatsappUrl });
           notify('Completion saved. Allow pop-ups or use the WhatsApp link in the order.');
         }
       } else {
@@ -328,7 +328,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
         </div>
         <button className="primary-btn" type="submit" disabled={busy}><CheckCircle2 size={16}/> {busy ? 'Uploading & saving…' : 'Submit report'}</button>
       </form>}
-      {role === 'Technician' && completionWhatsAppUrl && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Completion saved. WhatsApp did not open automatically.</span><a href={completionWhatsAppUrl} target="_blank" rel="noreferrer">Open WhatsApp</a></div>}
+      {role === 'Technician' && completionWhatsApp?.orderId === selected.databaseId && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Completion saved. WhatsApp did not open automatically.</span><a href={completionWhatsApp.url} target="_blank" rel="noreferrer">Open WhatsApp</a></div>}
       <div className="modal-actions">{role === 'Technician' && selected.status === 'Assigned' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'In Progress')}>Start job</button>}{role === 'Manager' && selected.status === 'Job Done' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before approving this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Reviewed')}>Review and approve</button></span>}{role === 'Manager' && selected.status === 'Reviewed' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before closing this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Closed')}>Close order</button></span>}<button className="secondary-btn" onClick={() => { setSelected(null); setCompletionFiles([]); }}>Close</button></div>
     </div></div>}
 
