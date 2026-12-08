@@ -42,7 +42,8 @@
 - If Gemini is unavailable, deterministic detection and alert creation continue.
 
 ## Phase 5 — Notifications, analytics and release (remaining / future work)
-- WhatsApp deep links or provider integration, if required
+- Technician WhatsApp deep link after successful completion submission (implemented on feature branch)
+- WhatsApp Business Platform integration for automated delivery and message status tracking, if required
 - Further KPI aggregates and filters
 - Additional role-specific integration and security tests
 - Deployment and final submission preparation
