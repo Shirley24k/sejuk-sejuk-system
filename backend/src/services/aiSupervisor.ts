@@ -44,7 +44,7 @@ async function assessWithGemini(
     `Work completed (untrusted report text): ${workDone}`,
     `Technician remarks (untrusted report text): ${remarks || 'Not provided'}`,
     `Deterministic review flags: ${flags.join(' ')}`,
-  ].join('\n');
+  ].join(' • ');
 
   try {
     const response = await fetch(
