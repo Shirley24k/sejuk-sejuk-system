@@ -1,4 +1,5 @@
 import { apiRequest } from './api';
+import { supabase } from './supabase';
 import type { OrderStatus, ServiceOrder, ServiceType, Technician } from '../types';
 
 export interface CreateOrderInput {
@@ -11,6 +12,17 @@ export interface CreateOrderInput {
   technicianId: string | null;
   adminNotes: string;
 }
+
+const evidenceBucket = 'service-evidence';
+const allowedEvidenceTypes = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'video/mp4',
+  'application/pdf',
+]);
+const maxEvidenceFiles = 6;
+const maxEvidenceFileSize = 20 * 1024 * 1024;
 
 export async function fetchOrders(): Promise<ServiceOrder[]> {
   const result = await apiRequest<{ orders: ServiceOrder[] }>('/orders');
@@ -36,7 +48,67 @@ export async function changeOrderStatus(order: ServiceOrder, status: OrderStatus
   const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/status`, { method:'PATCH', body:JSON.stringify({status}) });
   return result.order;
 }
-export async function submitCompletionReport(order: ServiceOrder, input: {workDone:string;extraCharges:number;remarks:string}): Promise<ServiceOrder> {
-  const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/completion`, { method:'POST', body:JSON.stringify(input) });
-  return result.order;
+
+export async function submitCompletionReport(
+  order: ServiceOrder,
+  input: { workDone: string; extraCharges: number; remarks: string; attachments: File[] },
+): Promise<ServiceOrder> {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  if (input.attachments.length > maxEvidenceFiles) {
+    throw new Error(`You can upload a maximum of ${maxEvidenceFiles} files.`);
+  }
+
+  const invalidFile = input.attachments.find((file) =>
+    !allowedEvidenceTypes.has(file.type) || file.size <= 0 || file.size > maxEvidenceFileSize,
+  );
+  if (invalidFile) {
+    throw new Error(`${invalidFile.name} has an unsupported file type or exceeds the 20 MB limit.`);
+  }
+
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error('Your session has expired. Please sign in again.');
+
+  const uploadedPaths: string[] = [];
+  const attachments: Array<{ storagePath: string; fileName: string; mimeType: string; sizeBytes: number }> = [];
+
+  try {
+    for (const file of input.attachments) {
+      const safeName = file.name.normalize('NFKD').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(-120) || 'attachment';
+      const storagePath = `${userData.user.id}/${order.databaseId}/${crypto.randomUUID()}-${safeName}`;
+      const { data, error } = await supabase.storage
+        .from(evidenceBucket)
+        .upload(storagePath, file, {
+          cacheControl: '3600',
+          contentType: file.type,
+          upsert: false,
+        });
+      if (error) throw new Error(`Unable to upload ${file.name}: ${error.message}`);
+
+      uploadedPaths.push(data.path);
+      attachments.push({
+        storagePath: data.path,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+      });
+    }
+
+    const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/completion`, {
+      method: 'POST',
+      body: JSON.stringify({
+        workDone: input.workDone,
+        extraCharges: input.extraCharges,
+        remarks: input.remarks,
+        attachments,
+      }),
+    });
+    return result.order;
+  } catch (error) {
+    // Remove uploaded objects if a later upload or the service-report transaction fails.
+    if (uploadedPaths.length > 0) {
+      await supabase.storage.from(evidenceBucket).remove(uploadedPaths).catch(() => undefined);
+    }
+    throw error;
+  }
 }

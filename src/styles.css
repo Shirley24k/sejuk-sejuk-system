@@ -9,3 +9,24 @@
 /* Authentication and live-data states */
 .auth-screen{min-height:100vh;display:grid;place-items:center;padding:28px;background:radial-gradient(circle at 15% 15%,#eaf1ff 0,transparent 35%),#f5f7fb}.auth-card{width:min(100%,440px);background:#fff;border:1px solid #e8edf5;border-radius:18px;padding:34px;box-shadow:0 18px 55px rgba(25,40,70,.08)}.auth-brand{display:flex;align-items:center;gap:11px;margin-bottom:34px}.auth-brand strong{font:800 17px Manrope,sans-serif;display:block;letter-spacing:-.5px}.auth-brand span{font-size:10px;color:#8792a5;letter-spacing:1.25px;text-transform:uppercase}.auth-intro h1,.auth-card h1{font:800 24px Manrope,sans-serif;letter-spacing:-.7px;color:#1d293d;margin:7px 0}.auth-intro p,.auth-card>p{font-size:12px;color:#8993a4;line-height:1.7}.auth-form{display:grid;gap:17px;margin-top:25px}.auth-form label{display:grid;gap:7px;font-size:11px;font-weight:700;color:#657188}.auth-input{height:43px;border:1px solid #e4e9f0;border-radius:8px;display:flex;align-items:center;gap:9px;padding:0 12px;color:#9aa4b5}.auth-input:focus-within{border-color:#8eabf5;box-shadow:0 0 0 3px #3268e814}.auth-input input{border:0;outline:0;min-width:0;flex:1;font-size:12px;color:#344158;background:transparent}.password-toggle{border:0;background:transparent;color:#8b96a8;display:grid;place-items:center;padding:4px}.auth-submit{width:100%;height:42px;margin-top:3px}.auth-submit:disabled{opacity:.65;cursor:wait}.auth-error,.data-error{border:1px solid #f3d4d4;background:#fff7f7;color:#a74343;border-radius:8px;padding:10px 12px;font-size:11px;line-height:1.5}.auth-footnote,.auth-copyright{font-size:10px;color:#a0a8b6;text-align:center}.auth-footnote{margin:20px 0 0}.auth-copyright{position:fixed;bottom:18px}.loading-card{text-align:center}.loading-card .brand-mark{margin:auto}.loading-card p{margin:15px 0 0}.data-error{display:flex;align-items:center;gap:10px;margin-bottom:16px}.data-error span{flex:1}.data-error .secondary-btn{background:#fff}.loading-panel{padding:30px;text-align:center;color:#8993a4;font-size:12px}.assign-row{display:flex;align-items:flex-end;gap:10px;margin-top:18px;padding:14px;background:#f8faff;border:1px solid #eaf0fc;border-radius:9px}.assign-row label{display:grid;gap:6px;flex:1;font-size:10px;font-weight:700;color:#657188}.assign-row select{height:36px;border:1px solid #e4e9f0;border-radius:7px;background:white;padding:0 9px;font-size:11px;color:#344158}.form-hint{font-size:10px;color:#9aa3b2;margin:0}
 @media(max-width:520px){.auth-card{padding:25px 20px}.data-error{align-items:flex-start;flex-direction:column}.assign-row{align-items:stretch;flex-direction:column}}
+
+/* Technician service evidence upload */
+.evidence-section{display:grid;gap:9px;padding:12px;background:#fff;border:1px solid #e7edf6;border-radius:9px}
+.evidence-heading{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#354158}
+.evidence-heading span{font-size:9px;color:#8490a3;background:#f2f5fa;padding:4px 7px;border-radius:20px}
+.evidence-picker{display:grid!important;gap:5px!important;padding:14px;border:1px dashed #b9c9e5;border-radius:8px;background:#f9fbff;text-align:center;cursor:pointer}
+.evidence-picker:hover{border-color:#5b82df;background:#f4f7ff}
+.evidence-picker-title{font-size:10px;color:#3268e8;font-weight:700}
+.evidence-picker-hint{font-size:9px;color:#929bad;font-weight:400}
+.evidence-picker input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.evidence-file-list{display:grid;gap:7px}
+.evidence-file{display:flex;align-items:center;gap:9px;min-width:0;padding:7px;border:1px solid #edf0f5;border-radius:8px;background:#fff}
+.evidence-thumbnail,.evidence-file-type{width:42px;height:42px;flex-shrink:0;border-radius:6px;object-fit:cover;background:#f0f3f8}
+.evidence-file-type{display:grid;place-items:center;font-size:9px;font-weight:800;color:#61718c}
+.evidence-file-info{display:grid;gap:4px;flex:1;min-width:0}
+.evidence-file-info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#344158}
+.evidence-file-info span{font-size:9px;color:#9aa3b2}
+.evidence-remove{width:29px;height:29px;flex-shrink:0;border:0;border-radius:6px;background:#fff2f2;color:#b74d4d;display:grid;place-items:center}
+.evidence-remove:hover{background:#ffe6e6}
+.evidence-saved-list{display:grid;gap:7px;margin-top:8px}
+.evidence-saved-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#f7f9fc;border:1px solid #edf0f5;border-radius:7px;font-size:10px;color:#56647a}
