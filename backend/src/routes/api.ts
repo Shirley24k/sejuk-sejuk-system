@@ -15,6 +15,32 @@ function mapOrder(row: any) {
   return { id:row.order_no, databaseId:row.id, customerName:row.customer_name, phone:row.customer_phone, address:row.customer_address, problem:row.problem_description, serviceType:row.service_type, quotedPrice:Number(row.quoted_price), technicianId:row.technician_id, technicianName:row.technician_name, adminNotes:row.admin_notes ?? '', status:row.status, createdAt:row.created_at, completedAt:row.completed_at ?? row.submitted_at, workDone:row.work_done ?? undefined, extraCharges:row.extra_charges == null ? undefined : Number(row.extra_charges), finalAmount:row.final_amount == null ? undefined : Number(row.final_amount), remarks:row.remarks ?? undefined, attachments:(row.attachments ?? []).map((a:any)=>({storagePath:a.storage_path,fileName:a.file_name,mimeType:a.mime_type ?? null,sizeBytes:a.size_bytes == null ? null : Number(a.size_bytes)})), attachmentNames:(row.attachments ?? []).map((a:any)=>a.file_name), aiAlerts:(row.ai_alerts ?? []), reviewedAt:row.reviewed_at ?? undefined };
 }
 async function loadOrder(db: any, id: string) { const result = await db.query(`${orderSelect} where o.id=$1`, [id]); if (!result.rowCount) throw Object.assign(new Error('Order not found.'), { status:404 }); return mapOrder(result.rows[0]); }
+
+function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?: string } {
+  const rawPhone = String(order.phone ?? '').trim();
+  let phone = rawPhone.replace(/\\D/g, '');
+  if (phone.startsWith('0')) phone = `60${phone.slice(1)}`;
+  if (!/^\\d{8,15}$/.test(phone)) {
+    return { url: null, warning: 'The customer phone number is missing or invalid. The completion report was saved, but WhatsApp could not be opened.' };
+  }
+
+  const completedAt = order.completedAt
+    ? new Intl.DateTimeFormat('en-MY', {
+        timeZone: 'Asia/Kuala_Lumpur',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }).format(new Date(order.completedAt))
+    : 'the recorded completion time';
+  const message = [
+    `Hi ${order.customerName},`,
+    '',
+    `Job ${order.id} has been completed by Technician ${order.technicianName ?? 'our technician'} at ${completedAt}.`,
+    'Please check and leave feedback.',
+    'Thank you!',
+  ].join('\\n');
+
+  return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}` };
+}
 api.get('/profile', (req: AuthedRequest, res: Response) => res.json({ profile:req.profile }));
 api.get('/orders', async (req: AuthedRequest, res, next) => { try { const rows = await withUserDb(req.authUser!.id,req.accessToken!,async db => (await db.query(`${orderSelect} order by o.created_at desc`)).rows); res.json({ orders:rows.map(mapOrder) }); } catch(e){next(e);} });
 api.get('/technicians', async (req: AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query('select t.profile_id as id, p.full_name as name, p.phone, p.branch, t.employee_id, t.hourly_rate, t.availability_status from public.technicians t join public.profiles p on p.id=t.profile_id where p.is_active=true order by p.full_name')).rows);res.json({technicians:rows.map((r:any)=>({id:r.id,name:r.name,phone:r.phone??'',branch:r.branch}))});}catch(e){next(e);}});
@@ -107,7 +133,8 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
       console.warn('[AI supervisor] Review failed after completion was saved.', error);
     }
     const refreshedOrder = await withUserDb(req.authUser!.id, req.accessToken!, async db => loadOrder(db, order.databaseId));
-    res.json({ order: refreshedOrder });
+    const whatsapp = buildCompletionWhatsAppUrl(refreshedOrder);
+    res.json({ order: refreshedOrder, whatsappUrl: whatsapp.url, whatsappWarning: whatsapp.warning ?? null });
   } catch (error) {
     next(error);
   }
