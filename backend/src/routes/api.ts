@@ -5,30 +5,12 @@ import type { Response } from 'express';
 import type { AuthedRequest } from '../types.js';
 import { withUserDb } from '../db/user-context.js';
 import { allowRoles, authenticate } from '../middleware/auth.js';
+import { runAiWorkflowSupervisor } from '../services/aiSupervisor.js';
 
 export const api = Router();
 api.use(authenticate);
 const serviceTypes = ['Aircond cleaning','Repair','Installation','Gas refill','Inspection'] as const;
-const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments, coalesce((select json_agg(json_build_object('id',aa.id,'order_id',aa.order_id,'order_no',o.order_no,'severity',aa.severity,'title',aa.title,'explanation',aa.explanation,'status',aa.status,'created_at',aa.created_at) order by aa.created_at desc) from public.ai_alerts aa where aa.order_id=o.id),'[]'::json) as ai_alerts from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
-async function triggerAiSupervisor(orderId: string, accessToken: string) {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !anonKey) {
-    console.warn('[AI supervisor] Skipped: SUPABASE_URL or SUPABASE_ANON_KEY is not configured.');
-    return;
-  }
-  try {
-    const response = await fetch(`${supabaseUrl}/functions/v1/ai-supervisor`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: anonKey, Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ order_id: orderId }),
-    });
-    if (!response.ok) {
-      const detail = (await response.text()).slice(0, 800);
-      console.warn('[AI supervisor] Analysis request failed.', JSON.stringify({ status: response.status, detail }));
-    }
-  } catch (error) {
-    console.warn('[AI supervisor] Could not reach the analysis function.', error);
+const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments, coalesce((select json_agg(json_build_object('id',aa.id,'order_id',aa.order_id,'order_no',o.order_no,'severity',aa.severity,'title',aa.title,'explanation',aa.explanation,'status',aa.status,'created_at',aa.created_at) order by aa.created_at desc) from public.ai_alerts aa where aa.order_id=o.id),'[]'::json) as ai_alerts from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=[AI supervisor] Could not reach the analysis function.', error);
   }
 }
 function mapOrder(row: any) {
@@ -120,7 +102,12 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
       );
       return loadOrder(db, req.params.id);
     });
-    await triggerAiSupervisor(order.databaseId, req.accessToken!);
+    try {
+      await runAiWorkflowSupervisor({ orderId: order.databaseId, technicianId: req.authUser!.id });
+    } catch (error) {
+      // Supervisor failures must not undo a successfully submitted completion report.
+      console.warn('[AI supervisor] Review failed after completion was saved.', error);
+    }
     const refreshedOrder = await withUserDb(req.authUser!.id, req.accessToken!, async db => loadOrder(db, order.databaseId));
     res.json({ order: refreshedOrder });
   } catch (error) {
