@@ -153,7 +153,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 ## Current limitations / next milestones
 
 - Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
-- The AI Workflow Supervisor checks completed jobs for extra charges at least 50% of the quoted price and missing photo evidence. It creates review alerts for Admin and Manager users, displayed inside the affected service order details. A report with no attachments is flagged; supported PDF/video uploads remain valid evidence.
+- The AI Workflow Supervisor checks completed jobs for extra charges at least 50% of the quoted price and completion reports with no supporting attachments. It creates review alerts for Admin and Manager users, displayed inside the affected service order details. A report with no attachments is flagged; supported PDF/video uploads remain valid evidence.
 - WhatsApp notifications remain to be implemented.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.
