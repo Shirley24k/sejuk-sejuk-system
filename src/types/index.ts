@@ -24,6 +24,7 @@ export interface ServiceOrder {
   remarks?: string;
   attachmentNames?: string[];
   attachments?: ServiceAttachment[];
+  aiAlerts?: AiAlert[];
   reviewedAt?: string;
 }
 export interface AuditEntry { id: string; orderId: string; action: string; actor: string; at: string; }
