@@ -9,7 +9,7 @@ import { allowRoles, authenticate } from '../middleware/auth.js';
 export const api = Router();
 api.use(authenticate);
 const serviceTypes = ['Aircond cleaning','Repair','Installation','Gas refill','Inspection'] as const;
-const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
+const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments, coalesce((select json_agg(json_build_object('id',aa.id,'order_id',aa.order_id,'order_no',o.order_no,'severity',aa.severity,'title',aa.title,'explanation',aa.explanation,'status',aa.status,'created_at',aa.created_at) order by aa.created_at desc) from public.ai_alerts aa where aa.order_id=o.id),'[]'::json) as ai_alerts from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
 async function triggerAiSupervisor(orderId: string, accessToken: string) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const anonKey = process.env.SUPABASE_ANON_KEY;
@@ -32,7 +32,7 @@ async function triggerAiSupervisor(orderId: string, accessToken: string) {
   }
 }
 function mapOrder(row: any) {
-  return { id:row.order_no, databaseId:row.id, customerName:row.customer_name, phone:row.customer_phone, address:row.customer_address, problem:row.problem_description, serviceType:row.service_type, quotedPrice:Number(row.quoted_price), technicianId:row.technician_id, technicianName:row.technician_name, adminNotes:row.admin_notes ?? '', status:row.status, createdAt:row.created_at, completedAt:row.completed_at ?? row.submitted_at, workDone:row.work_done ?? undefined, extraCharges:row.extra_charges == null ? undefined : Number(row.extra_charges), finalAmount:row.final_amount == null ? undefined : Number(row.final_amount), remarks:row.remarks ?? undefined, attachments:(row.attachments ?? []).map((a:any)=>({storagePath:a.storage_path,fileName:a.file_name,mimeType:a.mime_type ?? null,sizeBytes:a.size_bytes == null ? null : Number(a.size_bytes)})), attachmentNames:(row.attachments ?? []).map((a:any)=>a.file_name), reviewedAt:row.reviewed_at ?? undefined };
+  return { id:row.order_no, databaseId:row.id, customerName:row.customer_name, phone:row.customer_phone, address:row.customer_address, problem:row.problem_description, serviceType:row.service_type, quotedPrice:Number(row.quoted_price), technicianId:row.technician_id, technicianName:row.technician_name, adminNotes:row.admin_notes ?? '', status:row.status, createdAt:row.created_at, completedAt:row.completed_at ?? row.submitted_at, workDone:row.work_done ?? undefined, extraCharges:row.extra_charges == null ? undefined : Number(row.extra_charges), finalAmount:row.final_amount == null ? undefined : Number(row.final_amount), remarks:row.remarks ?? undefined, attachments:(row.attachments ?? []).map((a:any)=>({storagePath:a.storage_path,fileName:a.file_name,mimeType:a.mime_type ?? null,sizeBytes:a.size_bytes == null ? null : Number(a.size_bytes)})), attachmentNames:(row.attachments ?? []).map((a:any)=>a.file_name), aiAlerts:(row.ai_alerts ?? []), reviewedAt:row.reviewed_at ?? undefined };
 }
 async function loadOrder(db: any, id: string) { const result = await db.query(`${orderSelect} where o.id=$1`, [id]); if (!result.rowCount) throw Object.assign(new Error('Order not found.'), { status:404 }); return mapOrder(result.rows[0]); }
 api.get('/profile', (req: AuthedRequest, res: Response) => res.json({ profile:req.profile }));
@@ -127,19 +127,6 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
   }
 });
 
-
-api.get('/ai/alerts', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
-  try {
-    const alerts = await withUserDb(req.authUser!.id, req.accessToken!, async db => (await db.query(`
-      select a.id, a.order_id, o.order_no, a.severity, a.title, a.explanation, a.status, a.created_at
-      from public.ai_alerts a
-      join public.orders o on o.id = a.order_id
-      order by case a.status when 'Open' then 0 when 'Acknowledged' then 1 else 2 end, a.created_at desc
-      limit 100
-    `)).rows);
-    res.json({ alerts });
-  } catch (error) { next(error); }
-});
 
 api.patch('/ai/alerts/:id', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
   try {
