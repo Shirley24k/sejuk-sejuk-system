@@ -111,7 +111,9 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
   const question=z.string().trim().min(3).max(500).parse(req.body.question);
   const apiKey=process.env.GEMINI_API_KEY;
   if(!apiKey)return res.status(503).json({error:'Gemini is not configured. Add GEMINI_API_KEY to backend/.env.'});
-  const model=process.env.GEMINI_MODEL||'gemini-2.5-flash';
+  const configuredModel=process.env.GEMINI_MODEL?.trim();
+  const model=!configuredModel||configuredModel==='gemini-2.5-flash'?'gemini-3.5-flash-lite':configuredModel;
+  if(configuredModel==='gemini-2.5-flash')console.warn('[Gemini] GEMINI_MODEL is set to gemini-2.5-flash, which is unavailable to new projects. Using gemini-3.5-flash-lite instead.');
   const prompt=`Classify the user's operational question into exactly one supported intent. Do not answer. Return JSON only with intent, period, and optional technician_name. Supported intents: active_jobs_count (count Assigned and In Progress jobs), jobs_completed_today (count completed jobs today), technician_job_ranking (rank technicians by completed jobs), completed_jobs_by_technician (list completed jobs for a named technician), completed_revenue (sum final amounts for completed jobs). Period must be today, this_week, last_week, this_month, or last_month. If no period is specified use this_month. Extract technician_name only if explicitly named. Question: ${question}`;
   const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
   if(!response.ok){
