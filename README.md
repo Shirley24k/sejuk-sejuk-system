@@ -86,8 +86,11 @@ For a new Supabase project, run these migrations in order:
 
 1. `supabase/migrations/202612080001_initial_schema.sql`
 2. `supabase/migrations/202612080002_auth_order_workflows.sql`
+3. Create Auth accounts and matching profiles for the Admin and four Technicians, then link the Technician profiles to the existing technician rows.
+4. `supabase/migrations/202612080003_normalize_technicians.sql`
+5. `supabase/migrations/202612080004_service_evidence_upload.sql`
 
-If migration 1 has already been run, run migration 2 as well. The Express API does not call the workflow RPC functions, but migration 2 adds the profile-role protection trigger needed to prevent users from changing their own application role. The API generates order numbers itself and uses SQL transactions for multi-step workflows.
+Migration 003 requires every technician row to be linked to a profile whose role is `Technician`, so complete the account-linking step before running it. Migration 004 narrows Storage uploads to the assigned technician working on an order. The Storage read policy from migration 003 permits Admin and Manager users to access evidence and each technician to access evidence uploaded under their own user folder. The Express API generates order numbers itself and uses SQL transactions for multi-step workflows.
 
 ## User accounts
 
@@ -98,13 +101,27 @@ insert into public.profiles (id, full_name, role, branch, phone)
 values ('AUTH_USER_UUID', 'Admin User', 'Admin', 'Kuala Lumpur', '0123456789');
 ```
 
+To create a Manager login:
+
+1. In Supabase Dashboard, open **Authentication → Users → Add user → Create new user**.
+2. Enter the Manager's email and a temporary password, and create the user.
+3. Copy the new Auth user's UUID from the Users list.
+4. Insert the matching application profile in the SQL Editor:
+
+```sql
+insert into public.profiles (id, full_name, role, branch, phone)
+values ('MANAGER_AUTH_USER_UUID', 'Manager Name', 'Manager', 'Kuala Lumpur', '0123456789');
+```
+
 For each technician login, link their Auth profile to the existing technician record:
 
 ```sql
 update public.technicians
 set profile_id = 'TECHNICIAN_AUTH_USER_UUID'
-where name = 'Ali';
+where employee_id = 'TECH-XXXXXXXX';
 ```
+
+Use the actual Auth UUID and employee ID from your project. Do not share or commit the Manager's password.
 
 ## Implemented API routes
 
@@ -133,7 +150,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 
 ## Current limitations / next milestones
 
-- Evidence upload and attachment metadata persistence are not yet connected to the completion form.
+- Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
 - WhatsApp notifications and AI Workflow Supervisor triggers remain to be implemented.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.

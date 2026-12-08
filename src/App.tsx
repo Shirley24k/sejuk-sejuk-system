@@ -9,7 +9,7 @@ import { getCurrentProfile, signOut, type UserProfile } from './lib/authService'
 import { askOperationsAssistant } from './lib/ai';
 import { hasSupabase, supabase } from './lib/supabase';
 import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAuditLogs, fetchOrders, fetchTechnicians, submitCompletionReport } from './lib/orderService';
-import type { AiMessage, AuditEntry, OrderStatus, Role, ServiceOrder, ServiceType, Technician } from './types';
+import type { AiMessage, AuditEntry, OrderStatus, Role, ServiceAttachment, ServiceOrder, ServiceType, Technician } from './types';
 
 const statuses: OrderStatus[] = ['New', 'Assigned', 'In Progress', 'Job Done', 'Reviewed', 'Closed'];
 const serviceTypes: ServiceType[] = ['Aircond cleaning', 'Repair', 'Installation', 'Gas refill', 'Inspection'];
@@ -251,7 +251,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
       <footer className="footer"><span>© {new Date().getFullYear()} Sejuk Sejuk Service Sdn Bhd</span><span>Authenticated workspace · Live Supabase data</span></footer>
     </main>
 
-    {selected && <div className="modal-backdrop" onClick={() => { setSelected(null); setCompletionFiles([]); }}><div className="modal order-modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><span className="eyebrow">SERVICE ORDER</span><h2>{selected.id}</h2></div><button className="icon-btn" onClick={() => { setSelected(null); setCompletionFiles([]); }}><X size={19}/></button></div><div className="modal-status"><StatusBadge status={selected.status}/><span>Created {dateLabel(selected.createdAt)}</span></div><div className="detail-grid"><Detail label="Customer" value={selected.customerName}/><Detail label="Phone" value={selected.phone}/><Detail label="Service type" value={selected.serviceType}/><Detail label="Technician" value={selected.technicianName ?? 'Unassigned'}/><Detail label="Quoted price" value={money(selected.quotedPrice)}/><Detail label="Final amount" value={selected.finalAmount === undefined ? 'Not submitted' : money(selected.finalAmount)}/></div><div className="detail-block"><span>Service address</span><p>{selected.address}</p></div><div className="detail-block"><span>Problem description</span><p>{selected.problem}</p></div>{selected.adminNotes && <div className="detail-block"><span>Admin notes</span><p>{selected.adminNotes}</p></div>}{selected.workDone && <div className="detail-block"><span>Work done</span><p>{selected.workDone}</p></div>}{selected.remarks && <div className="detail-block"><span>Technician remarks</span><p>{selected.remarks}</p></div>}{selected.attachmentNames && selected.attachmentNames.length > 0 && <div className="detail-block"><span>Service evidence</span><div className="evidence-saved-list">{selected.attachmentNames.map((fileName, index) => <div className="evidence-saved-item" key={`${fileName}-${index}`}>{fileName}</div>)}</div></div>}
+    {selected && <div className="modal-backdrop" onClick={() => { setSelected(null); setCompletionFiles([]); }}><div className="modal order-modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><span className="eyebrow">SERVICE ORDER</span><h2>{selected.id}</h2></div><button className="icon-btn" onClick={() => { setSelected(null); setCompletionFiles([]); }}><X size={19}/></button></div><div className="modal-status"><StatusBadge status={selected.status}/><span>Created {dateLabel(selected.createdAt)}</span></div><div className="detail-grid"><Detail label="Customer" value={selected.customerName}/><Detail label="Phone" value={selected.phone}/><Detail label="Service type" value={selected.serviceType}/><Detail label="Technician" value={selected.technicianName ?? 'Unassigned'}/><Detail label="Quoted price" value={money(selected.quotedPrice)}/><Detail label="Final amount" value={selected.finalAmount === undefined ? 'Not submitted' : money(selected.finalAmount)}/></div><div className="detail-block"><span>Service address</span><p>{selected.address}</p></div><div className="detail-block"><span>Problem description</span><p>{selected.problem}</p></div>{selected.adminNotes && <div className="detail-block"><span>Admin notes</span><p>{selected.adminNotes}</p></div>}{selected.workDone && <div className="detail-block"><span>Work done</span><p>{selected.workDone}</p></div>}{selected.remarks && <div className="detail-block"><span>Technician remarks</span><p>{selected.remarks}</p></div>}{selected.attachments && selected.attachments.length > 0 && <div className="detail-block"><span>Service evidence</span><ServiceEvidenceGallery attachments={selected.attachments}/></div>}{(!selected.attachments || selected.attachments.length === 0) && selected.attachmentNames && selected.attachmentNames.length > 0 && <div className="detail-block"><span>Service evidence</span><div className="evidence-saved-list">{selected.attachmentNames.map((fileName, index) => <div className="evidence-saved-item" key={`${fileName}-${index}`}>{fileName}</div>)}</div></div>}
       {role === 'Admin' && ['New', 'Assigned'].includes(selected.status) && <div className="assign-row"><label>Assign technician<select value={assignTo} onChange={(event) => setAssignTo(event.target.value)}><option value="">Select technician</option>{team.map((technician) => <option key={technician.id} value={technician.id}>{technician.name} · {technician.branch}</option>)}</select></label><button className="primary-btn" disabled={!assignTo || busy} onClick={() => void handleAssign()}>Save assignment</button></div>}
       {role === 'Technician' && selected.status === 'In Progress' && <form className="completion-form" onSubmit={(event) => { event.preventDefault(); void handleCompletion(selected, new FormData(event.currentTarget)); }}>
         <h3>Submit service completion</h3>
@@ -320,5 +320,84 @@ function EvidenceFilePreview({ file, onRemove }: { file: File; onRemove: () => v
     {previewUrl ? <img src={previewUrl} alt={file.name} className="evidence-thumbnail"/> : <div className="evidence-file-type">{file.type === 'video/mp4' ? 'MP4' : 'PDF'}</div>}
     <div className="evidence-file-info"><strong title={file.name}>{file.name}</strong><span>{sizeLabel}</span></div>
     <button type="button" className="evidence-remove" onClick={onRemove} aria-label={`Remove ${file.name}`}><X size={15}/></button>
+  </div>;
+}
+
+
+function ServiceEvidenceGallery({ attachments }: { attachments: ServiceAttachment[] }) {
+  const [files, setFiles] = useState<Array<{ attachment: ServiceAttachment; viewUrl: string; downloadUrl: string }>>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const client = supabase;
+    setFiles([]);
+    setError('');
+
+    if (!client) {
+      setError('Supabase is not configured. Evidence links are unavailable.');
+      return () => { active = false; };
+    }
+
+    async function createLinks() {
+      const links = await Promise.all(attachments.map(async (attachment) => {
+        const { data: viewData, error: viewError } = await client!.storage
+          .from('service-evidence')
+          .createSignedUrl(attachment.storagePath, 5 * 60);
+        if (viewError) throw viewError;
+
+        const { data: downloadData, error: downloadError } = await client!.storage
+          .from('service-evidence')
+          .createSignedUrl(attachment.storagePath, 5 * 60, { download: attachment.fileName });
+        if (downloadError) throw downloadError;
+
+        return {
+          attachment,
+          viewUrl: viewData.signedUrl,
+          downloadUrl: downloadData.signedUrl,
+        };
+      }));
+
+      if (active) setFiles(links);
+    }
+
+    void createLinks().catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to prepare secure evidence links.');
+    });
+
+    return () => { active = false; };
+  }, [attachments]);
+
+  const sizeLabel = (sizeBytes: number | null) => {
+    if (!sizeBytes || sizeBytes <= 0) return 'File';
+    return sizeBytes < 1024 * 1024
+      ? `${(sizeBytes / 1024).toFixed(0)} KB`
+      : `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  return <div className="evidence-saved-list">
+    {attachments.map((attachment) => {
+      const file = files.find((item) => item.attachment.storagePath === attachment.storagePath);
+      const isImage = attachment.mimeType?.startsWith('image/') ?? false;
+      const isVideo = attachment.mimeType === 'video/mp4';
+
+      return <div className="evidence-saved-item" key={attachment.storagePath}>
+        {file && isImage && <a href={file.viewUrl} target="_blank" rel="noreferrer" aria-label={`View ${attachment.fileName}`}>
+          <img className="evidence-saved-preview" src={file.viewUrl} alt={attachment.fileName}/>
+        </a>}
+        {file && isVideo && <video className="evidence-saved-video" src={file.viewUrl} controls preload="metadata"/>}
+        {file && !isImage && !isVideo && <a className="evidence-saved-file-icon" href={file.viewUrl} target="_blank" rel="noreferrer">PDF</a>}
+        <div className="evidence-saved-content">
+          <strong title={attachment.fileName}>{attachment.fileName}</strong>
+          <span>{sizeLabel(attachment.sizeBytes)}{attachment.mimeType ? ` · ${attachment.mimeType}` : ''}</span>
+          {file
+            ? <div className="evidence-saved-actions">
+                <a href={file.viewUrl} target="_blank" rel="noreferrer">View</a>
+                <a href={file.downloadUrl} download={attachment.fileName}>Download</a>
+              </div>
+            : <span>{error || 'Preparing secure link…'}</span>}
+        </div>
+      </div>;
+    })}
   </div>;
 }
