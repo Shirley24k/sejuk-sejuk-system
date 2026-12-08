@@ -86,8 +86,11 @@ For a new Supabase project, run these migrations in order:
 
 1. `supabase/migrations/202612080001_initial_schema.sql`
 2. `supabase/migrations/202612080002_auth_order_workflows.sql`
+3. Create Auth accounts and matching profiles for the Admin and four Technicians, then link the Technician profiles to the existing technician rows.
+4. `supabase/migrations/202612080003_normalize_technicians.sql`
+5. `supabase/migrations/202612080004_service_evidence_upload.sql`
 
-If migration 1 has already been run, run migration 2 as well. The Express API does not call the workflow RPC functions, but migration 2 adds the profile-role protection trigger needed to prevent users from changing their own application role. The API generates order numbers itself and uses SQL transactions for multi-step workflows.
+Migration 003 requires every technician row to be linked to a profile whose role is `Technician`, so complete the account-linking step before running it. Migration 004 narrows Storage uploads to the assigned technician working on an order. The Storage read policy from migration 003 permits Admin and Manager users to access evidence and each technician to access evidence uploaded under their own user folder. The Express API generates order numbers itself and uses SQL transactions for multi-step workflows.
 
 ## User accounts
 
