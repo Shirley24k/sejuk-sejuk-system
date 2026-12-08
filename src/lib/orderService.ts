@@ -1,6 +1,6 @@
 import { apiRequest } from './api';
 import { supabase } from './supabase';
-import type { OrderStatus, ServiceOrder, ServiceType, Technician } from '../types';
+import type { CompletionSubmissionResult, OrderStatus, ServiceOrder, ServiceType, Technician } from '../types';
 
 export interface CreateOrderInput {
   customerName: string;
@@ -52,7 +52,7 @@ export async function changeOrderStatus(order: ServiceOrder, status: OrderStatus
 export async function submitCompletionReport(
   order: ServiceOrder,
   input: { workDone: string; extraCharges: number; remarks: string; attachments: File[] },
-): Promise<ServiceOrder> {
+): Promise<CompletionSubmissionResult> {
   if (!supabase) throw new Error('Supabase is not configured.');
   if (input.attachments.length > maxEvidenceFiles) {
     throw new Error(`You can upload a maximum of ${maxEvidenceFiles} files.`);
@@ -94,7 +94,7 @@ export async function submitCompletionReport(
       });
     }
 
-    const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/completion`, {
+    const result = await apiRequest<CompletionSubmissionResult>(`/orders/${order.databaseId}/completion`, {
       method: 'POST',
       body: JSON.stringify({
         workDone: input.workDone,
@@ -103,7 +103,7 @@ export async function submitCompletionReport(
         attachments,
       }),
     });
-    return result.order;
+    return result;
   } catch (error) {
     // Remove uploaded objects if a later upload or the service-report transaction fails.
     if (uploadedPaths.length > 0) {
