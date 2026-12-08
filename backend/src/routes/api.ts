@@ -82,7 +82,7 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
       const finalAmount = Number(row.quoted_price) + input.extraCharges;
       await db.query(
         'insert into public.service_reports(order_id, technician_id, work_done, extra_charges, final_amount, remarks) values($1, $2, $3, $4, $5, $6)',
-        [req.params.id, row.technician_id, input.workDone, input.extraCharges, input.remarks || null, finalAmount],
+        [req.params.id, row.technician_id, input.workDone, input.extraCharges, finalAmount, input.remarks || null],
       );
 
       for (const attachment of input.attachments) {
