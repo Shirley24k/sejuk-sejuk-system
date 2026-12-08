@@ -113,3 +113,10 @@ export async function submitCompletionReport(
   }
 }
 
+export async function updateAiAlertStatus(id: string, status: 'Acknowledged' | 'Resolved') {
+  const result = await apiRequest<{ alert: import('../types').AiAlert }>(`/ai/alerts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+  return result.alert;
+}
