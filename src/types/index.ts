@@ -28,3 +28,14 @@ export interface ServiceOrder {
 }
 export interface AuditEntry { id: string; orderId: string; action: string; actor: string; at: string; }
 export interface AiMessage { id: string; role: 'user' | 'assistant'; content: string; createdAt: string; records?: Record<string, unknown>[]; }
+
+export interface AiAlert {
+  id: string;
+  order_id: string;
+  order_no: string;
+  severity: 'low' | 'medium' | 'high';
+  title: string;
+  explanation: string;
+  status: 'Open' | 'Acknowledged' | 'Resolved';
+  created_at: string;
+}
