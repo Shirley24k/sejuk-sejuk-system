@@ -59,6 +59,24 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
         if (!attachment.storagePath.startsWith(expectedPrefix) || attachment.storagePath.includes('..') || attachment.storagePath.includes('\\')) {
           throw Object.assign(new Error('An attachment has an invalid storage path.'), { status: 400 });
         }
+
+        // Do not trust client-supplied metadata alone. Confirm the object was
+        // actually uploaded to this order's private evidence bucket.
+        const storedObject = await db.query(
+          "select metadata from storage.objects where bucket_id = 'service-evidence' and name = $1",
+          [attachment.storagePath],
+        );
+        if (!storedObject.rowCount) {
+          throw Object.assign(new Error(`Uploaded file "${attachment.fileName}" could not be found in service storage.`), { status: 400 });
+        }
+
+        const objectMetadata = storedObject.rows[0].metadata as Record<string, unknown> | null;
+        const storedMimeType = objectMetadata?.mimetype;
+        const storedSize = Number(objectMetadata?.size);
+        if ((typeof storedMimeType === 'string' && storedMimeType !== attachment.mimeType)
+          || (Number.isFinite(storedSize) && storedSize > 0 && storedSize !== attachment.sizeBytes)) {
+          throw Object.assign(new Error(`Uploaded file "${attachment.fileName}" metadata does not match the stored object.`), { status: 400 });
+        }
       }
 
       const finalAmount = Number(row.quoted_price) + input.extraCharges;
