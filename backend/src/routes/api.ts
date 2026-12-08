@@ -234,7 +234,6 @@ function questionMatchesSupportedIntent(question: string, intent: typeof support
   const mentionsJobs = /\b(jobs?|work orders?)\b/.test(normalized);
   const mentionsCompleted = /\b(complete|completed|completes|completing|finish|finished|finishes|done)\b/.test(normalized);
   const mentionsTechnician = /\btechnicians?\b/.test(normalized);
-  const mentionsTimePeriod = /\b(today|this week|last week|this month|last month)\b/.test(normalized);
 
   switch (intent) {
     case 'active_jobs_count':
