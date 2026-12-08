@@ -18,9 +18,9 @@ async function loadOrder(db: any, id: string) { const result = await db.query(`$
 
 function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?: string } {
   const rawPhone = String(order.phone ?? '').trim();
-  let phone = rawPhone.replace(/\\D/g, '');
+  let phone = rawPhone.replace(/\D/g, '');
   if (phone.startsWith('0')) phone = `60${phone.slice(1)}`;
-  if (!/^\\d{8,15}$/.test(phone)) {
+  if (!/^\d{8,15}$/.test(phone)) {
     return { url: null, warning: 'The customer phone number is missing or invalid. The completion report was saved, but WhatsApp could not be opened.' };
   }
 
@@ -37,10 +37,11 @@ function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?:
     `Job ${order.id} has been completed by Technician ${order.technicianName ?? 'our technician'} at ${completedAt}.`,
     'Please check and leave feedback.',
     'Thank you!',
-  ].join('\\n');
+  ].join('\n');
 
   return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}` };
 }
+
 api.get('/profile', (req: AuthedRequest, res: Response) => res.json({ profile:req.profile }));
 api.get('/orders', async (req: AuthedRequest, res, next) => { try { const rows = await withUserDb(req.authUser!.id,req.accessToken!,async db => (await db.query(`${orderSelect} order by o.created_at desc`)).rows); res.json({ orders:rows.map(mapOrder) }); } catch(e){next(e);} });
 api.get('/technicians', async (req: AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query('select t.profile_id as id, p.full_name as name, p.phone, p.branch, t.employee_id, t.hourly_rate, t.availability_status from public.technicians t join public.profiles p on p.id=t.profile_id where p.is_active=true order by p.full_name')).rows);res.json({technicians:rows.map((r:any)=>({id:r.id,name:r.name,phone:r.phone??'',branch:r.branch}))});}catch(e){next(e);}});
