@@ -98,13 +98,27 @@ insert into public.profiles (id, full_name, role, branch, phone)
 values ('AUTH_USER_UUID', 'Admin User', 'Admin', 'Kuala Lumpur', '0123456789');
 ```
 
+To create a Manager login:
+
+1. In Supabase Dashboard, open **Authentication → Users → Add user → Create new user**.
+2. Enter the Manager's email and a temporary password, and create the user.
+3. Copy the new Auth user's UUID from the Users list.
+4. Insert the matching application profile in the SQL Editor:
+
+```sql
+insert into public.profiles (id, full_name, role, branch, phone)
+values ('MANAGER_AUTH_USER_UUID', 'Manager Name', 'Manager', 'Kuala Lumpur', '0123456789');
+```
+
 For each technician login, link their Auth profile to the existing technician record:
 
 ```sql
 update public.technicians
 set profile_id = 'TECHNICIAN_AUTH_USER_UUID'
-where name = 'Ali';
+where employee_id = 'TECH-XXXXXXXX';
 ```
+
+Use the actual Auth UUID and employee ID from your project. Do not share or commit the Manager's password.
 
 ## Implemented API routes
 
@@ -133,7 +147,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 
 ## Current limitations / next milestones
 
-- Evidence upload and attachment metadata persistence are not yet connected to the completion form.
+- Technicians can upload up to six private service-evidence files per completion report. Admin and Manager users can view image previews, open files, and download evidence using short-lived signed URLs.
 - WhatsApp notifications and AI Workflow Supervisor triggers remain to be implemented.
 - AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Test with separate Admin, Manager, and Technician accounts, including RLS behavior, before using real company data.
