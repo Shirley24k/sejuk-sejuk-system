@@ -1,0 +1,7 @@
+project_id = "sejuk-sejuk-service"
+
+[functions.ai-query]
+verify_jwt = true
+
+[functions.ai-supervisor]
+verify_jwt = true

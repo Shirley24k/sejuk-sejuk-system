@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, AirVent, ArrowUpRight, BarChart3, Bell, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, Settings, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import type { Session } from '@supabase/supabase-js';
+import StatCard from './components/StatCard';
+import StatusBadge from './components/StatusBadge';
+import Login from './components/Login';
+import { getCurrentProfile, signOut, type UserProfile } from './lib/authService';
+import { askOperationsAssistant } from './lib/ai';
+import { hasSupabase, supabase } from './lib/supabase';
+import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAuditLogs, fetchOrders, fetchTechnicians, submitCompletionReport } from './lib/orderService';
+import type { AiMessage, AuditEntry, OrderStatus, Role, ServiceOrder, ServiceType, Technician } from './types';
+
+const statuses: OrderStatus[] = ['New', 'Assigned', 'In Progress', 'Job Done', 'Reviewed', 'Closed'];
+const serviceTypes: ServiceType[] = ['Aircond cleaning', 'Repair', 'Installation', 'Gas refill', 'Inspection'];
+const money = (n: number) => new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR', maximumFractionDigits: 0 }).format(n);
+const dateLabel = (v: string) => new Date(v).toLocaleDateString('en-MY', { day: '2-digit', month: 'short', year: 'numeric' });
+const timeLabel = (v: string) => new Date(v).toLocaleString('en-MY', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+    let mounted = true;
+    supabase.auth.getSession().then(async ({ data, error }) => {
+      if (error) throw error;
+      if (!mounted) return;
+      setSession(data.session);
+      if (data.session?.user) {
+        try {
+          const userProfile = await getCurrentProfile(data.session.user.id);
+          if (mounted) setProfile(userProfile);
+        } catch (err) {
+          if (mounted) setAuthError(err instanceof Error ? err.message : 'Unable to load your profile.');
+        }
+      }
+      if (mounted) setAuthLoading(false);
+    }).catch((err: unknown) => {
+      if (mounted) {
+        setAuthError(err instanceof Error ? err.message : 'Unable to initialize authentication.');
+        setAuthLoading(false);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      if (!nextSession) {
+        setProfile(null);
+        setAuthError('');
+        setAuthLoading(false);
+        return;
+      }
+      // Fetch profile outside the auth callback to avoid blocking Supabase's auth lock.
+      window.setTimeout(() => {
+        getCurrentProfile(nextSession.user.id).then((nextProfile) => {
+          if (mounted) { setProfile(nextProfile); setAuthError(''); setAuthLoading(false); }
+        }).catch((err: unknown) => {
+          if (mounted) { setAuthError(err instanceof Error ? err.message : 'Unable to load your profile.'); setAuthLoading(false); }
+        });
+      }, 0);
+    });
+
+    return () => { mounted = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  if (!hasSupabase) return <SetupNotice />;
+  if (authLoading) return <LoadingScreen label="Checking your session…"/>;
+  if (!session) return <Login onSignedIn={() => { setAuthLoading(true); setAuthError(''); supabase?.auth.getSession().then(({ data }) => setSession(data.session)); }}/>;
+  if (authError || !profile) return <ProfileProblem message={authError || 'Your account does not have an application profile yet.'} onSignOut={() => void signOut()}/>;
+  return <OperationsApp profile={profile} onSignOut={async () => { await signOut(); setSession(null); setProfile(null); }}/ >;
+}
+
+function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut: () => Promise<void> }) {
+  const role = profile.role;
+  const [page, setPage] = useState(role === 'Technician' ? 'My Jobs' : 'Overview');
+  const [orders, setOrders] = useState<ServiceOrder[]>([]);
+  const [team, setTeam] = useState<Technician[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('All');
+  const [selected, setSelected] = useState<ServiceOrder | null>(null);
+  const [assignTo, setAssignTo] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [messages, setMessages] = useState<AiMessage[]>([{ id: 'welcome', role: 'assistant', content: 'Hello! I can help you understand service operations. Try asking: “How many jobs are currently assigned?” or “Which technician has the most completed jobs?”', createdAt: new Date().toISOString() }]);
+  const [question, setQuestion] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [toast, setToast] = useState('');
+
+  async function refreshData(showSpinner = false) {
+    if (showSpinner) setLoading(true);
+    setLoadError('');
+    try {
+      const [nextOrders, nextTeam, nextAudit] = await Promise.all([fetchOrders(), fetchTechnicians(), role === 'Technician' ? Promise.resolve([]) : fetchAuditLogs()]);
+      setOrders(nextOrders);
+      setTeam(nextTeam);
+      setAudit(nextAudit);
+      setSelected((current) => current ? nextOrders.find((order) => order.databaseId === current.databaseId) ?? null : null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Unable to load operational data.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { void refreshData(true); }, []);
+
+  const visibleOrders = useMemo(() => orders.filter((order) =>
+    (filter === 'All' || order.status === filter) &&
+    [order.id, order.customerName, order.technicianName ?? '', order.serviceType, order.address].join(' ').toLowerCase().includes(search.toLowerCase())
+  ), [orders, filter, search]);
+  const completed = orders.filter((order) => ['Job Done', 'Reviewed', 'Closed'].includes(order.status));
+  const revenue = completed.reduce((sum, order) => sum + (order.finalAmount ?? order.quotedPrice), 0);
+  const weekly = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - index));
+    const key = date.toDateString();
+    return { name: date.toLocaleDateString('en-MY', { weekday: 'short' }), jobs: orders.filter((order) => new Date(order.createdAt).toDateString() === key).length };
+  });
+
+  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 3200); };
+  const visibleNav = role === 'Admin'
+    ? [['Overview', LayoutDashboard], ['Orders', ClipboardList], ['Technicians', Users], ['Activity Log', Activity]] as const
+    : role === 'Technician'
+      ? [['My Jobs', Wrench]] as const
+      : [['Overview', LayoutDashboard], ['Orders', ClipboardList], ['Technicians', Users], ['AI Assistant', Bot], ['Activity Log', Activity]] as const;
+
+  async function handleCreateOrder(form: FormData) {
+    if (role !== 'Admin' || busy) return;
+    setBusy(true);
+    try {
+      const technicianId = String(form.get('technician') || '') || null;
+      const created = await saveOrder({
+        customerName: String(form.get('customer') || ''),
+        phone: String(form.get('phone') || ''),
+        address: String(form.get('address') || ''),
+        problem: String(form.get('problem') || ''),
+        serviceType: form.get('serviceType') as ServiceType,
+        quotedPrice: Number(form.get('price')),
+        technicianId,
+        adminNotes: String(form.get('notes') || ''),
+      });
+      setOrders((current) => [created, ...current]);
+      setShowCreate(false);
+      notify(`Order ${created.id} created successfully`);
+      await refreshData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to create the order.');
+    } finally { setBusy(false); }
+  }
+
+  async function handleAssign() {
+    if (!selected || role !== 'Admin' || !assignTo || busy) return;
+    const technician = team.find((item) => item.id === assignTo);
+    if (!technician) return;
+    setBusy(true);
+    try {
+      const updated = await assignOrder(selected, technician.id, technician.name);
+      setOrders((current) => current.map((item) => item.databaseId === updated.databaseId ? updated : item));
+      setSelected(updated);
+      notify(`Assigned to ${technician.name}`);
+      await refreshData();
+    } catch (err) { notify(err instanceof Error ? err.message : 'Unable to assign technician.'); }
+    finally { setBusy(false); }
+  }
+
+  async function handleStatus(order: ServiceOrder, status: OrderStatus) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const updated = await changeOrderStatus(order, status);
+      setOrders((current) => current.map((item) => item.databaseId === updated.databaseId ? updated : item));
+      setSelected(updated);
+      notify(`Order updated to ${status}`);
+      await refreshData();
+    } catch (err) { notify(err instanceof Error ? err.message : 'Unable to update order status.'); }
+    finally { setBusy(false); }
+  }
+
+  async function handleCompletion(order: ServiceOrder, form: FormData) {
+    if (role !== 'Technician' || busy) return;
+    setBusy(true);
+    try {
+      const updated = await submitCompletionReport(order, {
+        workDone: String(form.get('workDone') || ''),
+        extraCharges: Number(form.get('extra') || 0),
+        remarks: String(form.get('remarks') || ''),
+      });
+      setOrders((current) => current.map((item) => item.databaseId === updated.databaseId ? updated : item));
+      setSelected(updated);
+      notify('Completion report saved successfully');
+      await refreshData();
+    } catch (err) { notify(err instanceof Error ? err.message : 'Unable to submit completion report.'); }
+    finally { setBusy(false); }
+  }
+
+  async function sendQuestion() {
+    const query = question.trim();
+    if (!query || aiBusy) return;
+    setQuestion('');
+    setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'user', content: query, createdAt: new Date().toISOString() }]);
+    setAiBusy(true);
+    try {
+      const answer = await askOperationsAssistant(query);
+      setMessages((current) => [...current, answer]);
+    } catch (err) {
+      setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', content: err instanceof Error ? err.message : 'Something went wrong. Please try again.', createdAt: new Date().toISOString() }]);
+    } finally { setAiBusy(false); }
+  }
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
+      <div className="brand"><div className="brand-mark"><AirVent size={22}/></div><div><strong>sejuk sejuk</strong><span>service operations</span></div><button className="icon-btn mobile-close" onClick={() => setMobileNav(false)}><X size={18}/></button></div>
+      <div className="workspace-label">WORKSPACE</div>
+      <div className="nav-list">{visibleNav.map(([label, Icon]) => <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => { setPage(label); setMobileNav(false); }}><Icon size={18}/><span>{label}</span>{label === 'AI Assistant' && <span className="nav-new">AI</span>}</button>)}</div>
+      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><MessageCircle size={17}/></div><strong>Need a hand?</strong><p>Check the workflow guide and setup notes.</p><a href="https://supabase.com/docs" target="_blank" rel="noreferrer">View documentation ↗</a></div><button className="nav-item" onClick={() => notify('Settings are not configured yet.')}><Settings size={18}/><span>Settings</span></button><div className="user-mini"><div className="avatar">{profile.full_name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</div><div><strong>{profile.full_name}</strong><span>{role} account</span></div><button className="icon-btn" onClick={() => void onSignOut()} title="Sign out"><LogOut size={16}/></button></div></div>
+    </aside>
+    {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
+    <main className="main-area">
+      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-toggle" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{page}</strong></div></div><div className="topbar-right"><span className="connection-pill connected"><span/>Supabase live</span><button className="icon-btn notification-btn" onClick={() => notify('You are all caught up')}><Bell size={18}/><i/></button><div className="role-switch"><ShieldCheck size={16}/><span>{role}</span><ChevronDown size={14}/></div></div></header>
+      <div className="page-content">
+        <div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p><h1>{page === 'Overview' ? `Good day, ${profile.full_name.split(' ')[0]} 👋` : page}</h1><p className="heading-sub">{page === 'Overview' ? 'Here’s what’s happening across your service operations.' : page === 'AI Assistant' ? 'Ask questions about your service operations using live business data.' : page === 'Orders' ? 'Manage service requests, assignments and job progress.' : page === 'My Jobs' ? 'Your assigned service jobs, ready for the field.' : page === 'Technicians' ? 'Your technician team and current workload.' : 'A traceable history of important system actions.'}</p></div>{role === 'Admin' && page !== 'AI Assistant' && <button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> Create order</button>}</div>
+        {loadError && <div className="data-error" role="alert"><strong>Unable to load live data.</strong><span>{loadError}</span><button className="secondary-btn" onClick={() => void refreshData(true)}>Retry</button></div>}
+        {loading ? <div className="panel loading-panel">Loading live operational data…</div> : <>
+          {page === 'Overview' && <>
+            <div className="stats-grid"><StatCard label="Total service orders" value={orders.length} detail="All recorded orders" icon={ClipboardList}/><StatCard label="Active jobs" value={orders.filter((o) => ['Assigned', 'In Progress'].includes(o.status)).length} detail="Assigned or in progress" icon={Clock3} tone="amber"/><StatCard label="Completed jobs" value={completed.length} detail="Job done, reviewed or closed" icon={CheckCircle2} tone="green"/><StatCard label="Recorded revenue" value={money(revenue)} detail="From completed service jobs" icon={BarChart3} tone="violet"/></div>
+            <div className="dashboard-grid"><section className="panel chart-panel"><div className="panel-heading"><div><h2>Service activity</h2><p>Orders created in the last seven days</p></div><span className="subtle-select">Last 7 days</span></div><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={weekly} barSize={24}><CartesianGrid vertical={false} stroke="#edf0f5"/><XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#8a94a6', fontSize: 12 }} dy={10}/><YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: '#8a94a6', fontSize: 12 }}/><Tooltip cursor={{ fill: '#f4f7fc' }}/><Bar dataKey="jobs" fill="#4f7df3" radius={[6, 6, 0, 0]}/></BarChart></ResponsiveContainer></div><div className="chart-foot"><span><i className="legend-dot"/> Orders created</span><span className="trend-up">Live database data</span></div></section>
+              <section className="panel breakdown-panel"><div className="panel-heading"><div><h2>Order status</h2><p>Current workflow distribution</p></div><CalendarDays size={18} className="muted-icon"/></div><div className="status-breakdown">{statuses.map((status) => { const count = orders.filter((order) => order.status === status).length; return <div className="breakdown-row" key={status}><div className="breakdown-label"><span className={`mini-dot ${status.toLowerCase().replaceAll(' ', '-')}`}/>{status}<strong>{count}</strong></div><div className="progress-track"><div className={`progress-fill ${status.toLowerCase().replaceAll(' ', '-')}`} style={{ width: `${orders.length ? count / orders.length * 100 : 0}%` }}/></div></div>; })}</div><button className="text-link" onClick={() => setPage('Orders')}>View all orders <ArrowUpRight size={14}/></button></section></div>
+            <div className="lower-grid"><section className="panel table-panel"><div className="panel-heading"><div><h2>Recent service orders</h2><p>Latest activity across your branches</p></div><button className="text-link" onClick={() => setPage(role === 'Technician' ? 'My Jobs' : 'Orders')}>View all <ArrowUpRight size={14}/></button></div><OrderTable orders={orders.slice(0, 5)} onSelect={setSelected}/></section><section className="panel team-panel"><div className="panel-heading"><div><h2>Technician workload</h2><p>Jobs currently assigned</p></div><Users size={18} className="muted-icon"/></div>{team.map((technician, index) => { const count = orders.filter((order) => order.technicianId === technician.id && ['Assigned', 'In Progress'].includes(order.status)).length; return <div className="team-row" key={technician.id}><div className={`avatar team-avatar avatar-${index % 4}`}>{technician.name.slice(0, 1)}</div><div className="team-info"><strong>{technician.name}</strong><span>{technician.branch}</span></div><span className="workload-count">{count} active</span></div>; })}</section></div>
+          </>}
+          {(page === 'Orders' || page === 'My Jobs') && <section className="panel orders-panel"><div className="orders-toolbar"><div className="search-box"><Search size={17}/><input placeholder="Search order, customer, technician…" value={search} onChange={(e) => setSearch(e.target.value)}/></div><select className="filter-select" value={filter} onChange={(e) => setFilter(e.target.value)}><option>All</option>{statuses.map((status) => <option key={status}>{status}</option>)}</select><span className="result-count">{visibleOrders.length} orders</span></div><OrderTable orders={visibleOrders} onSelect={(order) => { setSelected(order); setAssignTo(order.technicianId ?? ''); }}/></section>}
+          {page === 'Technicians' && <div className="technician-grid">{team.map((technician, index) => { const assigned = orders.filter((order) => order.technicianId === technician.id); return <div className="panel technician-card" key={technician.id}><div className={`avatar large-avatar avatar-${index % 4}`}>{technician.name.slice(0, 1)}</div><h3>{technician.name}</h3><p>{technician.branch} branch</p><div className="tech-stats"><div><strong>{assigned.length}</strong><span>Total jobs</span></div><div><strong>{assigned.filter((o) => ['Job Done', 'Reviewed', 'Closed'].includes(o.status)).length}</strong><span>Completed</span></div><div><strong>{assigned.filter((o) => ['Assigned', 'In Progress'].includes(o.status)).length}</strong><span>Active</span></div></div><div className="tech-phone">{technician.phone}</div></div>; })}</div>}
+          {page === 'AI Assistant' && role === 'Manager' && <div className="ai-layout"><section className="panel chat-panel"><div className="chat-header"><div className="ai-avatar"><Sparkles size={20}/></div><div><h2>Operations Assistant</h2><p><span className="online-dot"/> Gemini-powered · Grounded in operational data</p></div><span className="secure-label"><ShieldCheck size={14}/> Controlled queries</span></div><div className="chat-messages">{messages.map((message) => <div className={`message-row ${message.role}`} key={message.id}>{message.role === 'assistant' && <div className="message-avatar"><Bot size={16}/></div>}<div className="message-bubble"><p>{message.content}</p><time>{timeLabel(message.createdAt)}</time></div></div>)}{aiBusy && <div className="message-row assistant"><div className="message-avatar"><Bot size={16}/></div><div className="message-bubble typing">Gemini is thinking<span> ···</span></div></div>}</div><div className="suggestion-area"><span>TRY ASKING</span><div className="suggestions">{['How many jobs are active?', 'Which technician completed the most jobs?', 'What is our recorded revenue?'].map((suggestion) => <button key={suggestion} onClick={() => setQuestion(suggestion)}>{suggestion}</button>)}</div></div><form className="chat-input" onSubmit={(event) => { event.preventDefault(); void sendQuestion(); }}><input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask about jobs, technicians or revenue…"/><button disabled={!question.trim() || aiBusy}><Send size={17}/></button></form><p className="chat-disclaimer">AI responses are based on authorized structured data. Verify important business decisions against source records.</p></section><aside className="ai-side"><div className="panel ai-info-card"><div className="info-icon"><ShieldCheck size={19}/></div><h3>Data-aware by design</h3><p>The assistant uses predefined query operations. Gemini does not receive direct database credentials or execute arbitrary SQL.</p><div className="info-divider"/><div className="info-point"><Check size={15}/> Role-aware access checks</div><div className="info-point"><Check size={15}/> Parameter validation</div><div className="info-point"><Check size={15}/> Answers grounded in records</div></div><div className="panel supported-card"><h3>Supported topics</h3><div className="topic-item"><ClipboardList size={16}/> Job counts and status</div><div className="topic-item"><Users size={16}/> Technician performance</div><div className="topic-item"><BarChart3 size={16}/> Completed-job revenue</div><div className="topic-item"><CalendarDays size={16}/> Date-range comparisons</div></div></aside></div>}
+          {page === 'Activity Log' && <section className="panel activity-panel"><div className="panel-heading"><div><h2>Audit trail</h2><p>Important actions recorded by the system</p></div><span className="result-count">{audit.length} events</span></div>{audit.map((entry) => <div className="audit-row" key={entry.id}><div className="audit-icon"><Activity size={16}/></div><div className="audit-content"><strong>{entry.action}</strong><span>{entry.orderId} · by {entry.actor}</span></div><time>{timeLabel(entry.at)}</time></div>)}{audit.length === 0 && <p className="empty-state">No activity has been recorded yet.</p>}</section>}
+        </>}
+      </div>
+      <footer className="footer"><span>© {new Date().getFullYear()} Sejuk Sejuk Service Sdn Bhd</span><span>Authenticated workspace · Live Supabase data</span></footer>
+    </main>
+
+    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><div className="modal order-modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><span className="eyebrow">SERVICE ORDER</span><h2>{selected.id}</h2></div><button className="icon-btn" onClick={() => setSelected(null)}><X size={19}/></button></div><div className="modal-status"><StatusBadge status={selected.status}/><span>Created {dateLabel(selected.createdAt)}</span></div><div className="detail-grid"><Detail label="Customer" value={selected.customerName}/><Detail label="Phone" value={selected.phone}/><Detail label="Service type" value={selected.serviceType}/><Detail label="Technician" value={selected.technicianName ?? 'Unassigned'}/><Detail label="Quoted price" value={money(selected.quotedPrice)}/><Detail label="Final amount" value={selected.finalAmount === undefined ? 'Not submitted' : money(selected.finalAmount)}/></div><div className="detail-block"><span>Service address</span><p>{selected.address}</p></div><div className="detail-block"><span>Problem description</span><p>{selected.problem}</p></div>{selected.adminNotes && <div className="detail-block"><span>Admin notes</span><p>{selected.adminNotes}</p></div>}{selected.workDone && <div className="detail-block"><span>Work done</span><p>{selected.workDone}</p></div>}{selected.remarks && <div className="detail-block"><span>Technician remarks</span><p>{selected.remarks}</p></div>}
+      {role === 'Admin' && ['New', 'Assigned'].includes(selected.status) && <div className="assign-row"><label>Assign technician<select value={assignTo} onChange={(event) => setAssignTo(event.target.value)}><option value="">Select technician</option>{team.map((technician) => <option key={technician.id} value={technician.id}>{technician.name} · {technician.branch}</option>)}</select></label><button className="primary-btn" disabled={!assignTo || busy} onClick={() => void handleAssign()}>Save assignment</button></div>}
+      {role === 'Technician' && selected.status === 'In Progress' && <form className="completion-form" onSubmit={(event) => { event.preventDefault(); void handleCompletion(selected, new FormData(event.currentTarget)); }}><h3>Submit service completion</h3><label>Work done<textarea name="workDone" required placeholder="Describe the work performed…"/></label><label>Extra charges (RM)<input name="extra" type="number" min="0" step="0.01" defaultValue="0"/></label><label>Remarks<textarea name="remarks" placeholder="Additional notes…"/></label><p className="form-hint">File evidence upload will be connected in the next milestone.</p><button className="primary-btn" type="submit" disabled={busy}><CheckCircle2 size={16}/> {busy ? 'Saving…' : 'Submit report'}</button></form>}
+      <div className="modal-actions">{role === 'Technician' && selected.status === 'Assigned' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'In Progress')}>Start job</button>}{role === 'Manager' && selected.status === 'Job Done' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'Reviewed')}>Review and approve</button>}{role === 'Manager' && selected.status === 'Reviewed' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'Closed')}>Close order</button>}<button className="secondary-btn" onClick={() => setSelected(null)}>Close</button></div>
+    </div></div>}
+
+    {showCreate && <div className="modal-backdrop" onClick={() => !busy && setShowCreate(false)}><div className="modal create-modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><span className="eyebrow">NEW SERVICE REQUEST</span><h2>Create service order</h2></div><button className="icon-btn" disabled={busy} onClick={() => setShowCreate(false)}><X size={19}/></button></div><form className="create-form" onSubmit={(event) => { event.preventDefault(); void handleCreateOrder(new FormData(event.currentTarget)); }}><div className="form-grid"><label>Customer name<input name="customer" required placeholder="e.g. Ahmad Rahman"/></label><label>Phone number<input name="phone" required placeholder="e.g. 60123456789"/></label><label className="full">Service address<input name="address" required placeholder="Full service address"/></label><label>Service type<select name="serviceType">{serviceTypes.map((service) => <option key={service}>{service}</option>)}</select></label><label>Quoted price (RM)<input name="price" type="number" min="0" step="0.01" required defaultValue="150"/></label><label>Assign technician<select name="technician"><option value="">Unassigned</option>{team.map((technician) => <option value={technician.id} key={technician.id}>{technician.name} · {technician.branch}</option>)}</select></label><label className="full">Problem description<textarea name="problem" required placeholder="Describe the customer’s issue…"/></label><label className="full">Admin notes<textarea name="notes" placeholder="Access instructions, preferred time, etc."/></label></div><div className="form-actions"><button type="button" className="secondary-btn" disabled={busy} onClick={() => setShowCreate(false)}>Cancel</button><button className="primary-btn" type="submit" disabled={busy}><Plus size={16}/> {busy ? 'Creating…' : 'Create order'}</button></div></form></div></div>}
+    {toast && <div className="toast"><CheckCircle2 size={17}/>{toast}</div>}
+  </div>;
+}
+
+function OrderTable({ orders, onSelect }: { orders: ServiceOrder[]; onSelect: (order: ServiceOrder) => void }) {
+  return <div className="table-scroll"><table className="data-table"><thead><tr><th>Order / Customer</th><th>Service</th><th>Technician</th><th>Date</th><th>Status</th><th>Quoted</th></tr></thead><tbody>{orders.map((order) => <tr key={order.databaseId} onClick={() => onSelect(order)}><td><strong>{order.id}</strong><span>{order.customerName}</span></td><td>{order.serviceType}</td><td>{order.technicianName ?? <span className="unassigned">Unassigned</span>}</td><td>{dateLabel(order.createdAt)}</td><td><StatusBadge status={order.status}/></td><td>{money(order.quotedPrice)}</td></tr>)}{orders.length === 0 && <tr><td colSpan={6} className="empty-state">No service orders match your search.</td></tr>}</tbody></table></div>;
+}
+function Detail({ label, value }: { label: string; value: string }) { return <div className="detail-item"><span>{label}</span><strong>{value}</strong></div>; }
+function LoadingScreen({ label }: { label: string }) { return <main className="auth-screen"><div className="auth-card loading-card"><div className="brand-mark"><AirVent size={23}/></div><p>{label}</p></div></main>; }
+function SetupNotice() { return <main className="auth-screen"><section className="auth-card"><div className="auth-brand"><div className="brand-mark"><AirVent size={23}/></div><div><strong>sejuk sejuk</strong><span>service operations</span></div></div><h1>Supabase configuration required</h1><p>Add your Supabase project URL and publishable/anon key to the root <code>.env</code> file, then restart the Vite server.</p></section></main>; }
+function ProfileProblem({ message, onSignOut }: { message: string; onSignOut: () => void }) { return <main className="auth-screen"><section className="auth-card"><div className="auth-brand"><div className="brand-mark"><AirVent size={23}/></div><div><strong>sejuk sejuk</strong><span>service operations</span></div></div><h1>Profile setup required</h1><p>{message}</p><p>Check that a row exists in <code>public.profiles</code> with an ID matching your Supabase Auth user UUID.</p><button className="secondary-btn" onClick={onSignOut}>Sign out</button></section></main>; }

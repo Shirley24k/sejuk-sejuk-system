@@ -1,0 +1,28 @@
+export type Role = 'Admin' | 'Technician' | 'Manager';
+export type OrderStatus = 'New' | 'Assigned' | 'In Progress' | 'Job Done' | 'Reviewed' | 'Closed';
+export type ServiceType = 'Aircond cleaning' | 'Repair' | 'Installation' | 'Gas refill' | 'Inspection';
+export interface Technician { id: string; name: string; phone: string; branch: string; }
+export interface ServiceOrder {
+  id: string;
+  databaseId: string;
+  customerName: string;
+  phone: string;
+  address: string;
+  problem: string;
+  serviceType: ServiceType;
+  quotedPrice: number;
+  technicianId: string | null;
+  technicianName: string | null;
+  adminNotes: string;
+  status: OrderStatus;
+  createdAt: string;
+  completedAt?: string;
+  workDone?: string;
+  extraCharges?: number;
+  finalAmount?: number;
+  remarks?: string;
+  attachmentNames?: string[];
+  reviewedAt?: string;
+}
+export interface AuditEntry { id: string; orderId: string; action: string; actor: string; at: string; }
+export interface AiMessage { id: string; role: 'user' | 'assistant'; content: string; createdAt: string; records?: Record<string, unknown>[]; }

@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.DS_Store
+*.log
+
+# Backend secrets and compiled output
+backend/.env
+backend/node_modules/
+backend/dist/
