@@ -185,6 +185,9 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
       setOrders((current) => [created, ...current]);
       setShowCreate(false);
       setSelected(created);
+      // Keep the order-detail assignment selector in sync with the newly created order.
+      // This also clears any technician left over from a previously opened order.
+      setAssignTo(created.technicianId ?? '');
       setPage('Orders');
       if (result.technicianWhatsappUrl && whatsappTab) {
         whatsappTab.location.href = result.technicianWhatsappUrl;
