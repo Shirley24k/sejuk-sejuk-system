@@ -120,3 +120,13 @@ export async function updateAiAlertStatus(id: string, status: 'Acknowledged' | '
   });
   return result.alert;
 }
+
+export async function fetchNotifications(): Promise<{ notifications: import('../types').NotificationItem[]; unreadCount: number }> {
+  return apiRequest('/notifications');
+}
+export async function markNotificationRead(id: string): Promise<void> {
+  await apiRequest('/notifications/' + id + '/read', { method: 'PATCH' });
+}
+export async function markAllNotificationsRead(): Promise<void> {
+  await apiRequest('/notifications/read-all', { method: 'PATCH' });
+}
