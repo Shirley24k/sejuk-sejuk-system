@@ -106,3 +106,9 @@
 .notification-item span{font-size:10px;line-height:1.5;color:#68758a}
 .notification-item small{font-size:9px;color:#9aa3b2}
 .notification-empty{padding:20px;text-align:center;font-size:11px;color:#929bad}
+
+
+.leaderboard-heading{align-items:flex-start;gap:10px;flex-wrap:wrap}
+.leaderboard-filters{display:flex;gap:4px;padding:3px;background:#f3f5f9;border-radius:8px}
+.leaderboard-filter{border:0;background:transparent;color:#758095;border-radius:6px;padding:6px 9px;font-size:10px;font-weight:700;cursor:pointer}
+.leaderboard-filter.active{background:#fff;color:#3268e8;box-shadow:0 1px 3px rgba(25,40,70,.12)}
