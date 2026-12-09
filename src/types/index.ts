@@ -21,6 +21,9 @@ export interface ServiceOrder {
   workDone?: string;
   extraCharges?: number;
   finalAmount?: number;
+  paymentReceived?: number;
+  paymentMethod?: string;
+  balanceDue?: number;
   remarks?: string;
   attachmentNames?: string[];
   attachments?: ServiceAttachment[];
