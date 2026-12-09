@@ -1,0 +1,1 @@
+-- Persistent in-app notifications for Admin and Manager users.
