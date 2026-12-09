@@ -86,16 +86,13 @@ The **AI module – Operations Query Window** was the hardest module to develop.
 
 ### What I would improve in a real production system
 
-If this system were developed further for real production use, I would prioritize features that reduce manual work and make the service experience more convenient for both staff and customers:
+If this system were developed further for real production use, I would prioritize these features to reduce manual coordination and improve the customer and technician experience:
 
-- **Automatic WhatsApp notifications:** Integrate the WhatsApp Business Platform/API so assignment, job-status and completion messages can be sent automatically using approved message templates, instead of asking staff to open WhatsApp and press **Send** manually. The system could also record delivery status and retry eligible failed messages.
-- **Customer self-service portal:** Allow customers to check their service-order status, view appointment details, access completion reports and evidence shared with them, and review payment or outstanding-balance information.
-- **Appointment scheduling and reminders:** Add a calendar for assigning service visits, checking technician availability and sending customers automatic appointment confirmations and reminders.
-- **Online payment integration:** Support secure online payment links or a payment gateway, automatically update payment records when transactions are confirmed, and issue digital receipts.
-- **Parts and inventory management:** Track commonly used spare parts, record parts consumed during a job, monitor stock levels and flag items that need replenishment.
-- **Customer feedback and service history:** Let customers rate completed jobs and provide comments, while keeping a history of previous services to support follow-up visits and recurring maintenance.
+- **Automatic WhatsApp notifications:** Integrate the WhatsApp Business Platform/API so technician assignment, job-status and completion messages can be sent automatically using approved message templates, instead of requiring staff to open WhatsApp and press **Send** manually. The system could also record delivery status and retry eligible failed messages.
+- **Customer self-service portal with appointment booking:** Allow customers to securely view their service history and current job status, request or schedule service appointments, select from available appointment slots, and receive booking confirmations and reminders. Appointment requests would be reflected in the operations system for staff to manage.
+- **Automatic technician assignment:** Automatically recommend or assign a technician when a new job is created, based on each technician's current workload, availability, service area and relevant skills. Admins should be able to review or override the recommendation when necessary.
 
-These improvements would help turn the current service-order workflow into a more complete service management platform, with less manual coordination and a smoother customer experience.
+Together, these improvements would automate more of the communication and scheduling process, balance technician workloads and give customers greater control over booking their service appointments.
 
 ### Use of AI development tools
 
