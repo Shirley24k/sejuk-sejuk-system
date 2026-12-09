@@ -109,7 +109,7 @@ export async function runAiWorkflowSupervisor({ orderId, technicianId }: Supervi
   const supabase = getSupervisorClient();
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id, order_no, status, quoted_price, technician_id, service_reports(work_done, extra_charges, final_amount, remarks), service_attachments(id, mime_type)')
+    .select('id, order_no, status, quoted_price, technician_id, service_reports(work_done, extra_charges, final_amount, remarks), service_attachments(id, mime_type), payments(amount)')
     .eq('id', orderId)
     .maybeSingle();
 
@@ -134,8 +134,16 @@ export async function runAiWorkflowSupervisor({ orderId, technicianId }: Supervi
   const extraChargeRatio = quotedAmount > 0
     ? extraCharges / quotedAmount
     : (extraCharges > 0 ? Number.POSITIVE_INFINITY : 0);
+  const payments = Array.isArray(order.payments) ? order.payments : [];
+  const paymentReceived = payments.reduce((total: number, payment: any) => total + Number(payment.amount ?? 0), 0);
+  const toCents = (amount: number) => Math.round((amount + Number.EPSILON) * 100);
 
   const flags: string[] = [];
+  if (toCents(paymentReceived) !== toCents(finalAmount)) {
+    flags.push(
+      `Payment received RM ${paymentReceived.toFixed(2)} does not match the final amount RM ${finalAmount.toFixed(2)}. Outstanding amount: RM ${(finalAmount - paymentReceived).toFixed(2)}.`,
+    );
+  }
   if (extraCharges > 0 && extraChargeRatio >= threshold) {
     flags.push(quotedAmount > 0
       ? `Final amount RM ${finalAmount.toFixed(2)} is ${(extraChargeRatio * 100).toFixed(0)}% higher than the quoted price RM ${quotedAmount.toFixed(2)} (extra charges RM ${extraCharges.toFixed(2)}).`
