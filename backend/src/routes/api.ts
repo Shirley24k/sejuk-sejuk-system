@@ -278,6 +278,7 @@ function questionMatchesSupportedIntent(question: string, intent: typeof support
   switch (intent) {
     case 'active_jobs_count':
       return mentionsJobs
+        && resolveRequestedOrderStatus(question) !== 'New'
         && /\b(active|open|ongoing|in progress|assigned|pending|outstanding)\b/.test(normalized)
         && /\b(how many|count|number of|total)\b/.test(normalized);
     case 'completed_jobs_count':
