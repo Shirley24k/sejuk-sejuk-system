@@ -273,6 +273,6 @@ The following scenarios were exercised: extra charges above the threshold; charg
 - Continue testing with separate Admin, Manager and Technician accounts, including RLS behavior, before using real company data.
 
 
-## Deployment and submission
+## Assessment preparation
 
-See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for production environment variables, database migration order, deployment checks, demo-account preparation and the final assessment checklist. Never commit real credentials or publish demo passwords in this repository.
+See [ASSESSMENT_GUIDE.md](./ASSESSMENT_GUIDE.md) for a concise project overview, suggested demonstration flow, verification checklist and known limitations.
