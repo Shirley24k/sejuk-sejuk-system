@@ -156,6 +156,33 @@ api.patch('/ai/alerts/:id', allowRoles('Admin','Manager'), async (req: AuthedReq
     res.json({ alert });
   } catch (error) { next(error); }
 });
+const GEMINI_MAX_RETRIES = 3;
+const GEMINI_RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+async function fetchGeminiWithRetry(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 0; attempt <= GEMINI_MAX_RETRIES; attempt += 1) {
+    let response: Response | undefined;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      if (attempt === GEMINI_MAX_RETRIES) {
+        console.error('[Gemini network request failed]', JSON.stringify({ attempts: attempt + 1, error: error instanceof Error ? error.message : String(error) }));
+        throw Object.assign(new Error('Gemini is temporarily unreachable. Please try again shortly.'), { status: 503 });
+      }
+    }
+    if (response?.ok) return response;
+    const retryable = !response || GEMINI_RETRYABLE_STATUSES.has(response.status);
+    if (!retryable || attempt === GEMINI_MAX_RETRIES) return response!;
+    const delayMs = (1000 * (2 ** attempt)) + Math.floor(Math.random() * 251);
+    console.warn('[Gemini request retry]', JSON.stringify({ attempt: attempt + 1, nextAttempt: attempt + 2, httpStatus: response?.status ?? 'NETWORK_ERROR', delayMs }));
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+  throw Object.assign(new Error('Gemini is temporarily unavailable. Please try again shortly.'), { status: 503 });
+}
+
+function getGeminiServiceStatus(providerStatus: number): number {
+  return providerStatus === 429 || providerStatus === 503 ? 503 : 502;
+}
 async function generateGroundedAiAnswer(apiKey: string, model: string, question: string, intent: string, period: string, records: unknown[]) {
   const prompt = [
     'You are the conversational response layer for Sejuk Sejuk service operations.',
@@ -175,7 +202,7 @@ async function generateGroundedAiAnswer(apiKey: string, model: string, question:
     JSON.stringify(records)
   ].join('\n');
 
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const response = await fetchGeminiWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
@@ -208,7 +235,7 @@ async function generateGroundedAiAnswer(apiKey: string, model: string, question:
       model, httpStatus: response.status, providerStatus,
       providerMessage: String(providerMessage).slice(0, 1200)
     }));
-    const status = response.status === 429 ? 503 : 502;
+    const status = getGeminiServiceStatus(response.status);
     throw Object.assign(new Error('Gemini could not generate the answer. Please try again.'), { status });
   }
 
@@ -267,7 +294,7 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
   const configuredModel=process.env.GEMINI_MODEL?.trim();
   const model=!configuredModel||configuredModel==='gemini-2.5-flash'?'gemini-3.5-flash-lite':configuredModel;
   const prompt=`Classify the user's operational question into exactly one supported intent. Do not answer. Return JSON only with intent, period, and optional technician_name. Supported intents: active_jobs_count (count Assigned and In Progress jobs), jobs_completed_today (count completed jobs today), technician_job_ranking (rank technicians by completed jobs), completed_jobs_by_technician (list completed jobs for a named technician), completed_revenue (sum final amounts for completed jobs). Period must be today, this_week, last_week, this_month, or last_month. If no period is specified use this_month. Extract technician_name only if explicitly named. Question: ${question}`;
-  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
+  const response=await fetchGeminiWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
   if(!response.ok){
     const responseText=await response.text();
     let providerMessage=responseText;
@@ -281,7 +308,7 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
     }
     const diagnostic={model,httpStatus:response.status,providerStatus,providerMessage:String(providerMessage).slice(0,1200)};
     console.error('[Gemini API request failed]',JSON.stringify(diagnostic));
-    const status=response.status===429?503:502;
+    const status=getGeminiServiceStatus(response.status);
     throw Object.assign(new Error(`Gemini request failed (HTTP ${response.status}, ${providerStatus}). Check the backend log for the provider diagnostic.`),{status});
   }
   const body:any=await response.json();const raw=body.candidates?.[0]?.content?.parts?.[0]?.text;if(!raw)throw Object.assign(new Error('Gemini returned an empty response.'),{status:502});
