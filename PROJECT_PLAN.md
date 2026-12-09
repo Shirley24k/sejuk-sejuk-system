@@ -41,12 +41,15 @@
 - High severity applies to a zero-quoted-price order with positive extra charges or extra charges at least 100% of the quoted price. Other alerts are Medium.
 - If Gemini is unavailable, deterministic detection and alert creation continue.
 
-## Phase 5 — Notifications, analytics and release (remaining / future work)
-- Technician WhatsApp deep link after successful completion submission (implemented on feature branch)
-- WhatsApp Business Platform integration for automated delivery and message status tracking, if required
-- Further KPI aggregates and filters
-- Additional role-specific integration and security tests
-- Deployment and final submission preparation
+## Phase 5 — Notifications, analytics and release (in progress)
+- Technician WhatsApp completion deep link (implemented)
+- Technician assignment WhatsApp deep link (implemented; manual send)
+- Persistent Admin/Manager notification centre for completed jobs (implemented)
+- Payment recording and AI payment-mismatch review alert (implemented)
+- Completed-jobs chart and Today / This month technician leaderboard (implemented)
+- Deployment and final submission documentation (in progress)
+- Remaining: final production verification, assessment demo preparation, and additional role-specific integration/security tests
+- Optional future enhancement: WhatsApp Business Platform integration for automated delivery and message status tracking
 
 ## Backend architecture
 
