@@ -252,7 +252,20 @@ async function generateGroundedAiAnswer(apiKey: string, model: string, question:
   if (!result.success) throw Object.assign(new Error('Gemini returned an invalid answer format.'), { status: 502 });
   return result.data.answer;
 }
-const supportedIntents = ['active_jobs_count','completed_jobs_count','technician_job_ranking','completed_jobs_by_technician','completed_revenue'] as const;
+const supportedIntents = ['active_jobs_count','completed_jobs_count','jobs_by_status','technician_job_ranking','completed_jobs_by_technician','completed_revenue'] as const;
+const supportedOrderStatuses = ['New','Assigned','In Progress','Job Done','Reviewed','Closed'] as const;
+type SupportedOrderStatus = typeof supportedOrderStatuses[number];
+
+function resolveRequestedOrderStatus(question: string): SupportedOrderStatus | null {
+  const normalized = question.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\b(not yet assigned|unassigned|new jobs?)\b/.test(normalized)) return 'New';
+  if (/\b(under review|being reviewed|reviewed|in review)\b/.test(normalized)) return 'Reviewed';
+  if (/\b(awaiting review|awaiting approval|pending review|job done|completed but not reviewed)\b/.test(normalized)) return 'Job Done';
+  if (/\b(in progress|ongoing|being worked on|currently working)\b/.test(normalized)) return 'In Progress';
+  if (/\b(assigned|already assigned)\b/.test(normalized)) return 'Assigned';
+  if (/\b(closed|finished and closed)\b/.test(normalized)) return 'Closed';
+  return null;
+}
 
 function questionMatchesSupportedIntent(question: string, intent: typeof supportedIntents[number], technicianName?: string | null): boolean {
   const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -271,6 +284,10 @@ function questionMatchesSupportedIntent(question: string, intent: typeof support
       return mentionsJobs
         && mentionsCompleted
         && /\b(how many|count|number of|total)\b/.test(normalized);
+    case 'jobs_by_status':
+      return mentionsJobs
+        && /\b(how many|count|number of|total)\b/.test(normalized)
+        && resolveRequestedOrderStatus(question) !== null;
     case 'technician_job_ranking':
       return mentionsTechnician
         && mentionsJobs
@@ -293,8 +310,8 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
   if(!apiKey)return res.status(503).json({error:'Gemini is not configured. Add GEMINI_API_KEY to backend/.env.'});
   const configuredModel=process.env.GEMINI_MODEL?.trim();
   const model=!configuredModel||configuredModel==='gemini-2.5-flash'?'gemini-3.5-flash-lite':configuredModel;
-  const prompt=`Classify the user's operational question into exactly one supported intent. Do not answer. Return JSON only with intent, period, and optional technician_name. Supported intents: active_jobs_count (count Assigned and In Progress jobs), completed_jobs_count (count completed jobs for the requested period), technician_job_ranking (rank technicians by completed jobs), completed_jobs_by_technician (list completed jobs for a named technician), completed_revenue (sum final amounts for completed jobs). Period must be today, yesterday, this_week, last_week, this_month, or last_month. If no period is specified use this_month. Treat 'done', 'finished', and 'completed' as completed jobs. Extract technician_name only if explicitly named. Question: ${question}`;
-  const response=await fetchGeminiWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','yesterday','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true}},required:['intent','period']}}})});
+  const prompt=`Classify the user's operational question into exactly one supported intent. Do not answer. Return JSON only with intent, period, technician_name, and requested_status. Supported intents: active_jobs_count (count Assigned and In Progress jobs), completed_jobs_count (count completed jobs for the requested period), jobs_by_status (count jobs matching one exact workflow status), technician_job_ranking (rank technicians by completed jobs), completed_jobs_by_technician (list completed jobs for a named technician), completed_revenue (sum final amounts for completed jobs). Period must be today, yesterday, this_week, last_week, this_month, or last_month. If no period is specified use this_month. For jobs_by_status, requested_status must be exactly one of New, Assigned, In Progress, Job Done, Reviewed, Closed. Map 'not yet assigned' or 'unassigned' to New; 'assigned' to Assigned; 'in progress' or 'ongoing' to In Progress; 'awaiting review' or 'pending review' to Job Done; 'under review' or 'reviewed' to Reviewed; and 'closed' to Closed. Treat 'done', 'finished', and 'completed' as completed jobs for completed_jobs_count. Extract technician_name only if explicitly named. Question: ${question}`;
+  const response=await fetchGeminiWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',properties:{intent:{type:'STRING',enum:[...supportedIntents]},period:{type:'STRING',enum:['today','yesterday','this_week','last_week','this_month','last_month']},technician_name:{type:'STRING',nullable:true},requested_status:{type:'STRING',enum:[...supportedOrderStatuses],nullable:true}},required:['intent','period','requested_status']}}})});
   if(!response.ok){
     const responseText=await response.text();
     let providerMessage=responseText;
@@ -312,13 +329,14 @@ api.post('/ai/query',allowRoles('Admin','Manager'),async(req:AuthedRequest,res,n
     throw Object.assign(new Error(`Gemini request failed (HTTP ${response.status}, ${providerStatus}). Check the backend log for the provider diagnostic.`),{status});
   }
   const body:any=await response.json();const raw=body.candidates?.[0]?.content?.parts?.[0]?.text;if(!raw)throw Object.assign(new Error('Gemini returned an empty response.'),{status:502});
-  const parsed=JSON.parse(raw);if(!supportedIntents.includes(parsed.intent)||!questionMatchesSupportedIntent(question,parsed.intent,parsed.technician_name))return res.status(422).json({error:'That question is outside the supported operations query scope.'});
+  const parsed=JSON.parse(raw);const requestedStatus=resolveRequestedOrderStatus(question);if(!supportedIntents.includes(parsed.intent)||!questionMatchesSupportedIntent(question,parsed.intent,parsed.technician_name)||(parsed.intent==='jobs_by_status'&&(!requestedStatus||parsed.requested_status!==requestedStatus)))return res.status(422).json({error:'That question is outside the supported operations query scope.'});
   const now=new Date();const start=new Date(now);const end=new Date(now);const period=parsed.period||'this_month';
   if(period==='today'||period==='yesterday'){start.setUTCHours(0,0,0,0);if(period==='yesterday')start.setUTCDate(start.getUTCDate()-1);end.setTime(start.getTime());end.setUTCDate(end.getUTCDate()+1);}else if(period==='this_week'||period==='last_week'){start.setUTCHours(0,0,0,0);const day=(start.getUTCDay()+6)%7;start.setUTCDate(start.getUTCDate()-day-(period==='last_week'?7:0));end.setTime(start.getTime());end.setUTCDate(end.getUTCDate()+7);}else{start.setUTCDate(1);start.setUTCHours(0,0,0,0);if(period==='last_month')start.setUTCMonth(start.getUTCMonth()-1);end.setTime(start.getTime());end.setUTCMonth(end.getUTCMonth()+1);}
   const data=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{
     const done=['Job Done','Reviewed','Closed'];
     if(parsed.intent==='active_jobs_count'){const r=await db.query("select count(*)::int as count from public.orders where status in ('Assigned','In Progress')");return {records:[{active_jobs:r.rows[0].count}]};}
     if(parsed.intent==='completed_jobs_count'){const r=await db.query("select count(*)::int as completed_jobs from public.orders where completed_at >= $1 and completed_at < $2 and status=any($3::public.order_status[])",[start.toISOString(),end.toISOString(),done]);return {records:[{completed_jobs:r.rows[0].completed_jobs}]};}
+    if(parsed.intent==='jobs_by_status'){const r=await db.query('select count(*)::int as job_count from public.orders where status=$1::public.order_status',[requestedStatus]);return {records:[{status:requestedStatus,job_count:r.rows[0].job_count}]};}
     if(parsed.intent==='technician_job_ranking'){const r=await db.query("select p.full_name as technician,count(*)::int as completed_jobs from public.orders o join public.technicians t on t.profile_id=o.technician_id join public.profiles p on p.id=t.profile_id where o.completed_at >= $1 and o.completed_at < $2 and o.status=any($3::public.order_status[]) group by p.id,p.full_name order by completed_jobs desc",[start.toISOString(),end.toISOString(),done]);return {records:r.rows};}
     if(parsed.intent==='completed_jobs_by_technician'){if(!parsed.technician_name)throw Object.assign(new Error('Please include a technician name, for example: “What jobs did Ali complete last week?”'),{status:422});const t=await db.query('select t.profile_id as id, p.full_name as name from public.technicians t join public.profiles p on p.id=t.profile_id where p.full_name ilike $1 limit 1',[parsed.technician_name]);if(!t.rowCount)return {records:[]};const r=await db.query("select o.order_no,o.service_type,o.status,o.completed_at,c.name as customer from public.orders o join public.customers c on c.id=o.customer_id where o.technician_id=$1 and o.completed_at >= $2 and o.completed_at < $3 and o.status=any($4::public.order_status[]) order by o.completed_at desc",[t.rows[0].id,start.toISOString(),end.toISOString(),done]);return {records:r.rows};}
     if(parsed.intent==='completed_revenue'){const r=await db.query("select coalesce(sum(sr.final_amount),0)::numeric(12,2) as total,count(*)::int as jobs from public.service_reports sr join public.orders o on o.id=sr.order_id where o.completed_at >= $1 and o.completed_at < $2 and o.status=any($3::public.order_status[])",[start.toISOString(),end.toISOString(),done]);return {records:[{period,total_revenue:Number(r.rows[0].total),completed_jobs:r.rows[0].jobs}]};}
