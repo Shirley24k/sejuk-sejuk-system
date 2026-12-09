@@ -91,6 +91,8 @@ For a new Supabase project, run these migrations in order:
 3. Create Auth accounts and matching profiles for the Admin and four Technicians, then link the Technician profiles to the existing technician rows.
 4. `supabase/migrations/202612080003_normalize_technicians.sql`
 5. `supabase/migrations/202612080004_service_evidence_upload.sql`
+6. `supabase/migrations/202612090001_notification_centre.sql`
+7. `supabase/migrations/202612090002_technician_payment_visibility.sql`
 
 Migration 003 requires every technician row to be linked to a profile whose role is `Technician`, so complete the account-linking step before running it. Migration 004 narrows Storage uploads to the assigned technician working on an order. The Storage read policy from migration 003 permits Admin and Manager users to access evidence and each technician to access evidence uploaded under their own user folder. The Express API generates order numbers itself and uses SQL transactions for multi-step workflows.
 
@@ -212,7 +214,7 @@ This is an initial workload-imbalance heuristic, not a definitive capacity asses
 - Gemini classification and answer-generation requests have a 30-second per-request timeout and retry handling for selected transient provider/network failures.
 - Only supported query capabilities and validated parameters are accepted. Unsupported questions return an out-of-scope response.
 - Simple count and status answers are still phrased by Gemini using database results; they are not currently generated from backend response templates.
-- Reporting date boundaries currently use UTC. Adapt date calculations to the business timezone before relying on daily or weekly reports for operational decisions.
+- Reporting periods used by the AI Operations Query are interpreted using the Malaysia business timezone (Asia/Kuala_Lumpur).
 - The workload heuristic uses completed-job counts and current active-job counts as proxies; it is not a substitute for technician scheduling or capacity planning.
 
 ### Verification
@@ -257,8 +259,20 @@ If Gemini is unavailable or not configured, deterministic detection and alert cr
 
 The following scenarios were exercised: extra charges above the threshold; charges exactly at the threshold; no attachments; PDF-only evidence; video-only evidence; normal completion; positive extra charges against a zero quote; and simultaneous extra-charge and missing-evidence findings. The user also completed an end-to-end test on the merged `main` branch.
 
+## Notifications, payments and KPI dashboard
+
+- The notification centre stores persistent Admin/Manager notifications when an order reaches `Job Done`; users can mark individual notifications or all notifications as read.
+- Admins can open a WhatsApp deep link with a pre-filled technician assignment message. The user reviews and manually sends the message; this is not automatic WhatsApp delivery.
+- Technician completion supports recording payment amount and payment method. The backend calculates the final amount from the quoted price plus extra charges, stores payment records, and exposes the payment summary in order details.
+- The AI Workflow Supervisor flags a payment mismatch when the recorded payment total differs from the final amount. Admin/Manager users can review the alert before the order is approved or closed.
+- The KPI dashboard shows completed jobs over the last seven days and a technician leaderboard with Today and This month filters. Active job counts are displayed separately from completed-job counts.
+
 ## Current limitations / next milestones
 
 - WhatsApp uses a `wa.me` deep link and requires the Technician to press Send; automatic delivery, message status tracking and a shared company sender number require a WhatsApp Business Platform integration.
-- AI date ranges currently use UTC boundaries; adapt to the business timezone before relying on daily/weekly reports operationally.
 - Continue testing with separate Admin, Manager and Technician accounts, including RLS behavior, before using real company data.
+
+
+## Deployment and submission
+
+See [DEPLOYMENT_GUIDE.md](./DEPLOYMENT_GUIDE.md) for production environment variables, database migration order, deployment checks, demo-account preparation and the final assessment checklist. Never commit real credentials or publish demo passwords in this repository.
