@@ -27,6 +27,8 @@ export interface ServiceOrder {
   aiAlerts?: AiAlert[];
   reviewedAt?: string;
 }
+export interface NotificationItem { id: string; type: 'job_completed'; title: string; message: string; orderId: string; orderNo: string; isRead: boolean; createdAt: string; }
+
 export interface AuditEntry { id: string; orderId: string; action: string; actor: string; at: string; }
 export interface AiMessage { id: string; role: 'user' | 'assistant'; content: string; createdAt: string; records?: Record<string, unknown>[]; }
 
