@@ -48,6 +48,40 @@ api.get('/profile', (req: AuthedRequest, res: ExpressResponse) => res.json({ pro
 api.get('/orders', async (req: AuthedRequest, res, next) => { try { const rows = await withUserDb(req.authUser!.id,req.accessToken!,async db => (await db.query(`${orderSelect} order by o.created_at desc`)).rows); res.json({ orders:rows.map(mapOrder) }); } catch(e){next(e);} });
 api.get('/technicians', async (req: AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query('select t.profile_id as id, p.full_name as name, p.phone, p.branch, t.employee_id, t.hourly_rate, t.availability_status from public.technicians t join public.profiles p on p.id=t.profile_id where p.is_active=true order by p.full_name')).rows);res.json({technicians:rows.map((r:any)=>({id:r.id,name:r.name,phone:r.phone??'',branch:r.branch}))});}catch(e){next(e);}});
 api.get('/audit', allowRoles('Admin','Manager'), async(req:AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query(`select a.id,a.order_id,a.action,a.actor_name,a.created_at,o.order_no from public.audit_logs a left join public.orders o on o.id=a.order_id order by a.created_at desc limit 100`)).rows);res.json({audit:rows.map((r:any)=>({id:r.id,orderId:r.order_no??r.order_id??'System',action:r.action,actor:r.actor_name??'User',at:r.created_at}))});}catch(e){next(e);}});
+api.get('/notifications', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await withUserDb(req.authUser!.id, req.accessToken!, async db => db.query(
+      `select n.id, n.notification_type, n.title, n.message, n.order_id, o.order_no, n.is_read, n.created_at
+       from public.notifications n left join public.orders o on o.id = n.order_id
+       where n.recipient_id = $1 order by n.created_at desc limit 50`,
+      [req.authUser!.id],
+    ));
+    res.json({ notifications: result.rows.map((row: any) => ({
+      id: row.id, type: row.notification_type, title: row.title, message: row.message,
+      orderId: row.order_id, orderNo: row.order_no, isRead: row.is_read, createdAt: row.created_at,
+    })), unreadCount: result.rows.filter((row: any) => !row.is_read).length });
+  } catch (error) { next(error); }
+});
+api.patch('/notifications/:id/read', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
+  try {
+    const result = await withUserDb(req.authUser!.id, req.accessToken!, async db => db.query(
+      'update public.notifications set is_read = true where id = $1 and recipient_id = $2 returning id',
+      [req.params.id, req.authUser!.id],
+    ));
+    if (!result.rowCount) throw Object.assign(new Error('Notification not found.'), { status: 404 });
+    res.json({ success: true });
+  } catch (error) { next(error); }
+});
+api.patch('/notifications/read-all', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
+  try {
+    await withUserDb(req.authUser!.id, req.accessToken!, async db => db.query(
+      'update public.notifications set is_read = true where recipient_id = $1 and is_read = false',
+      [req.authUser!.id],
+    ));
+    res.json({ success: true });
+  } catch (error) { next(error); }
+});
+
 const createSchema=z.object({customerName:z.string().trim().min(1).max(160),phone:z.string().trim().min(3).max(40),address:z.string().trim().min(5).max(500),problem:z.string().trim().min(3).max(3000),serviceType:z.enum(serviceTypes),quotedPrice:z.number().finite().min(0),technicianId:z.string().uuid().nullable(),adminNotes:z.string().max(3000).optional().default('')});
 api.post('/orders',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const input=createSchema.parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{if(input.technicianId){const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[input.technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});}const customer=await db.query('insert into public.customers(name,phone,address) values($1,$2,$3) returning id',[input.customerName,input.phone,input.address]);const orderNo=`SS-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;const inserted=await db.query(`insert into public.orders(order_no,customer_id,technician_id,problem_description,service_type,quoted_price,admin_notes,status,created_by,assigned_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $3::uuid is null then null else now() end) returning id`,[orderNo,customer.rows[0].id,input.technicianId,input.problem,input.serviceType,input.quotedPrice,input.adminNotes||null,input.technicianId?'Assigned':'New',req.authUser!.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[inserted.rows[0].id,'Service order created',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,inserted.rows[0].id);});res.status(201).json({order});}catch(e){next(e);}});
 api.patch('/orders/:id/assignment',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const {technicianId}=z.object({technicianId:z.string().uuid()}).parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});const updated=await db.query("update public.orders set technician_id=$1,status='Assigned',assigned_at=now(),updated_at=now() where id=$2 and status in ('New','Assigned') returning id",[technicianId,req.params.id]);if(!updated.rowCount)throw Object.assign(new Error('Only New or Assigned orders can be assigned.'),{status:409});await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,'Technician assigned',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
