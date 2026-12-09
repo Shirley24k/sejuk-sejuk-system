@@ -48,24 +48,24 @@ function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?:
 function buildTechnicianAssignmentWhatsAppUrl(order: any, rawPhone: string | null | undefined): { url: string | null; warning: string | null } {
   let phone = String(rawPhone ?? '').replace(/\D/g, '');
   if (phone.startsWith('00')) phone = phone.slice(2);
-  if (phone.startsWith('0')) phone = \`60\${phone.slice(1)}\`;
+  if (phone.startsWith('0')) phone = `60${phone.slice(1)}`;
   if (!/^\d{8,15}$/.test(phone)) {
     return { url: null, warning: 'The technician phone number is missing or invalid. The order was saved, but WhatsApp could not be opened.' };
   }
   const message = [
-    \`Hi \${order.technicianName ?? 'there'},\`,
+    `Hi ${order.technicianName ?? 'there'},`,
     '',
-    \`You have been assigned service order \${order.id}.\`,
-    \`Customer: \${order.customerName}\`,
-    \`Customer phone: \${order.phone}\`,
-    \`Service address: \${order.address}\`,
-    \`Service type: \${order.serviceType}\`,
-    \`Problem: \${order.problem}\`,
-    ...(order.adminNotes ? [\`Admin notes: \${order.adminNotes}\`] : []),
+    `You have been assigned service order ${order.id}.`,
+    `Customer: ${order.customerName}`,
+    `Customer phone: ${order.phone}`,
+    `Service address: ${order.address}`,
+    `Service type: ${order.serviceType}`,
+    `Problem: ${order.problem}`,
+    ...(order.adminNotes ? [`Admin notes: ${order.adminNotes}`] : []),
     '',
     'Please review the job details and update the system when you start and complete the work.',
   ].join('\n');
-  return { url: \`https://wa.me/\${phone}?text=\${encodeURIComponent(message)}\`, warning: null };
+  return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`, warning: null };
 }
 
 api.get('/profile', (req: AuthedRequest, res: ExpressResponse) => res.json({ profile:req.profile }));
