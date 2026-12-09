@@ -36,13 +36,16 @@ export async function fetchAuditLogs() {
   const result = await apiRequest<{ audit: Array<{id:string;orderId:string;action:string;actor:string;at:string}> }>('/audit');
   return result.audit;
 }
-export async function createOrder(input: CreateOrderInput): Promise<ServiceOrder> {
-  const result = await apiRequest<{ order: ServiceOrder }>('/orders', { method:'POST', body:JSON.stringify(input) });
-  return result.order;
+export interface AssignmentResult {
+  order: ServiceOrder;
+  technicianWhatsappUrl: string | null;
+  technicianWhatsappWarning: string | null;
 }
-export async function assignOrder(order: ServiceOrder, technicianId: string, _technicianName: string): Promise<ServiceOrder> {
-  const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/assignment`, { method:'PATCH', body:JSON.stringify({technicianId}) });
-  return result.order;
+export async function createOrder(input: CreateOrderInput): Promise<AssignmentResult> {
+  return apiRequest<AssignmentResult>('/orders', { method:'POST', body:JSON.stringify(input) });
+}
+export async function assignOrder(order: ServiceOrder, technicianId: string, _technicianName: string): Promise<AssignmentResult> {
+  return apiRequest<AssignmentResult>(`/orders/${order.databaseId}/assignment`, { method:'PATCH', body:JSON.stringify({technicianId}) });
 }
 export async function changeOrderStatus(order: ServiceOrder, status: OrderStatus): Promise<ServiceOrder> {
   const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/status`, { method:'PATCH', body:JSON.stringify({status}) });
@@ -119,4 +122,14 @@ export async function updateAiAlertStatus(id: string, status: 'Acknowledged' | '
     body: JSON.stringify({ status }),
   });
   return result.alert;
+}
+
+export async function fetchNotifications(): Promise<{ notifications: import('../types').NotificationItem[]; unreadCount: number }> {
+  return apiRequest('/notifications');
+}
+export async function markNotificationRead(id: string): Promise<void> {
+  await apiRequest('/notifications/' + id + '/read', { method: 'PATCH' });
+}
+export async function markAllNotificationsRead(): Promise<void> {
+  await apiRequest('/notifications/read-all', { method: 'PATCH' });
 }
