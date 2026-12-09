@@ -103,6 +103,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [toast, setToast] = useState('');
   const [completionFiles, setCompletionFiles] = useState<File[]>([]);
   const [completionWhatsApp, setCompletionWhatsApp] = useState<{ orderId: string; url: string } | null>(null);
+  const [assignmentWhatsApp, setAssignmentWhatsApp] = useState<{ orderId: string; url: string } | null>(null);
 
   async function refreshData(showSpinner = false) {
     if (showSpinner) setLoading(true);
@@ -166,10 +167,11 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
 
   async function handleCreateOrder(form: FormData) {
     if (role !== 'Admin' || busy) return;
+    const technicianId = String(form.get('technician') || '') || null;
+    const whatsappTab = technicianId ? window.open('about:blank', '_blank') : null;
     setBusy(true);
     try {
-      const technicianId = String(form.get('technician') || '') || null;
-      const created = await saveOrder({
+      const result = await saveOrder({
         customerName: String(form.get('customer') || ''),
         phone: String(form.get('phone') || ''),
         address: String(form.get('address') || ''),
@@ -179,11 +181,26 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
         technicianId,
         adminNotes: String(form.get('notes') || ''),
       });
+      const created = result.order;
       setOrders((current) => [created, ...current]);
       setShowCreate(false);
+      setSelected(created);
+      setPage('Orders');
+      if (result.technicianWhatsappUrl && whatsappTab) {
+        whatsappTab.location.href = result.technicianWhatsappUrl;
+        whatsappTab.focus();
+        setAssignmentWhatsApp(null);
+      } else if (result.technicianWhatsappUrl) {
+        setAssignmentWhatsApp({ orderId: created.databaseId, url: result.technicianWhatsappUrl });
+      } else {
+        whatsappTab?.close();
+        setAssignmentWhatsApp(null);
+        if (result.technicianWhatsappWarning) notify(result.technicianWhatsappWarning);
+      }
       notify(`Order ${created.id} created successfully`);
       await refreshData();
     } catch (err) {
+      whatsappTab?.close();
       notify(err instanceof Error ? err.message : 'Unable to create the order.');
     } finally { setBusy(false); }
   }
@@ -192,15 +209,30 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     if (!selected || role !== 'Admin' || !assignTo || busy) return;
     const technician = team.find((item) => item.id === assignTo);
     if (!technician) return;
+    const whatsappTab = window.open('about:blank', '_blank');
     setBusy(true);
     try {
-      const updated = await assignOrder(selected, technician.id, technician.name);
+      const result = await assignOrder(selected, technician.id, technician.name);
+      const updated = result.order;
       setOrders((current) => current.map((item) => item.databaseId === updated.databaseId ? updated : item));
       setSelected(updated);
+      if (result.technicianWhatsappUrl && whatsappTab) {
+        whatsappTab.location.href = result.technicianWhatsappUrl;
+        whatsappTab.focus();
+        setAssignmentWhatsApp(null);
+      } else if (result.technicianWhatsappUrl) {
+        setAssignmentWhatsApp({ orderId: updated.databaseId, url: result.technicianWhatsappUrl });
+      } else {
+        whatsappTab?.close();
+        setAssignmentWhatsApp(null);
+        if (result.technicianWhatsappWarning) notify(result.technicianWhatsappWarning);
+      }
       notify(`Assigned to ${technician.name}`);
       await refreshData();
-    } catch (err) { notify(err instanceof Error ? err.message : 'Unable to assign technician.'); }
-    finally { setBusy(false); }
+    } catch (err) {
+      whatsappTab?.close();
+      notify(err instanceof Error ? err.message : 'Unable to assign technician.');
+    } finally { setBusy(false); }
   }
 
   async function handleStatus(order: ServiceOrder, status: OrderStatus) {
@@ -354,7 +386,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
         </div>
         <button className="primary-btn" type="submit" disabled={busy}><CheckCircle2 size={16}/> {busy ? 'Uploading & saving…' : 'Submit report'}</button>
       </form>}
-      {role === 'Technician' && completionWhatsApp?.orderId === selected.databaseId && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Completion saved. WhatsApp did not open automatically.</span><a href={completionWhatsApp.url} target="_blank" rel="noreferrer">Open WhatsApp</a></div>}
+      {role === 'Admin' && assignmentWhatsApp?.orderId === selected.databaseId && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Assignment saved. WhatsApp did not open automatically.</span><a href={assignmentWhatsApp.url} target="_blank" rel="noreferrer">Notify technician on WhatsApp</a></div>}{role === 'Technician' && completionWhatsApp?.orderId === selected.databaseId && <div className="completion-whatsapp-fallback"><MessageCircle size={17}/><span>Completion saved. WhatsApp did not open automatically.</span><a href={completionWhatsApp.url} target="_blank" rel="noreferrer">Open WhatsApp</a></div>}
       <div className="modal-actions">{role === 'Technician' && selected.status === 'Assigned' && <button className="primary-btn" disabled={busy} onClick={() => void handleStatus(selected, 'In Progress')}>Start job</button>}{role === 'Manager' && selected.status === 'Job Done' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before approving this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Reviewed')}>Review and approve</button></span>}{role === 'Manager' && selected.status === 'Reviewed' && <span className="approval-tooltip" data-tooltip={(selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved') ? 'Resolve all AI workflow alerts before closing this order.' : undefined}><button className="primary-btn" disabled={busy || (selected.aiAlerts ?? []).some((alert) => alert.status !== 'Resolved')} onClick={() => void handleStatus(selected, 'Closed')}>Close order</button></span>}<button className="secondary-btn" onClick={() => { setSelected(null); setCompletionFiles([]); }}>Close</button></div>
     </div></div>}
 
