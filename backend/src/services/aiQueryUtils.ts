@@ -68,3 +68,26 @@ export function inferAiPeriod(question: string): AiPeriod | null {
   if (/\b(all time|overall|ever)\b/.test(q)) return 'all';
   return null;
 }
+
+export function inferAiClassification(question: string, technicianNames: string[]) {
+  const q = question.toLowerCase();
+  const period = inferAiPeriod(question) ?? 'this_month';
+  const technician = matchTechnicianName(question, technicianNames);
+  const technicianName = technician.status === 'unique' ? technician.matches[0] : null;
+  const status = /\b(unassigned|not assigned|new jobs?)\b/.test(q) ? 'New'
+    : /\b(in progress|ongoing)\b/.test(q) ? 'In Progress'
+    : /\b(currently assigned|waiting to start)\b/.test(q) ? 'Assigned'
+    : /\b(under review|awaiting review|pending review|job done)\b/.test(q) ? 'Job Done'
+    : /\b(reviewed|approved)\b/.test(q) ? 'Reviewed'
+    : /\b(closed)\b/.test(q) ? 'Closed' : null;
+  let intent: string | null = null;
+  if (/\b(overloaded|overload|workload|work load|capacity|too busy|busiest)\b/.test(q)) intent = 'technician_workload_insight';
+  else if (/\b(revenue|earnings|income|sales|total amount|sum|total collected)\b/.test(q)) intent = 'completed_revenue';
+  else if (/\b(rank|ranking|ranked|leaderboard|top|best|most|highest)\b/.test(q) && /\btechnicians?\b/.test(q)) intent = 'technician_job_ranking';
+  else if (technicianName && /\b(completed|complete|finished|done)\b/.test(q)) intent = 'completed_jobs_by_technician';
+  else if (technicianName && /\b(how many|count|number of|total)\b/.test(q)) intent = 'technician_jobs_count';
+  else if (status && /\b(how many|count|number of|total)\b/.test(q)) intent = 'jobs_by_status';
+  else if (/\b(how many|count|number of|total)\b/.test(q) && /\b(completed|complete|finished|done)\b/.test(q)) intent = 'completed_jobs_count';
+  else if (/\b(how many|count|number of|total)\b/.test(q) && /\b(active|open|ongoing|in progress|assigned|pending|outstanding)\b/.test(q)) intent = 'active_jobs_count';
+  return { intent, period, technicianName, technicianStatus: technician.status, requestedStatus: status };
+}
