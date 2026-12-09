@@ -89,3 +89,20 @@
 .completion-whatsapp-fallback span{flex:1;min-width:150px}
 .completion-whatsapp-fallback a{font-weight:800;color:#1c8751;text-decoration:none}
 .completion-whatsapp-fallback a:hover{text-decoration:underline}
+
+
+/* Persistent notification centre */
+.notification-wrap{position:relative}
+.notification-trigger{position:relative}
+.notification-count{position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;padding:0 4px;border-radius:20px;background:#d94c4c;color:#fff;font-size:9px;font-weight:800;display:grid;place-items:center;border:2px solid #fff}
+.notification-menu{position:absolute;right:0;top:calc(100% + 12px);width:min(360px,calc(100vw - 34px));max-height:430px;overflow:auto;background:#fff;border:1px solid #e8edf4;border-radius:11px;box-shadow:0 14px 40px #17243a20;z-index:60}
+.notification-menu-heading{position:sticky;top:0;background:#fff;padding:13px 15px;border-bottom:1px solid #edf0f4;display:flex;align-items:center;justify-content:space-between}
+.notification-menu-heading strong{font-size:12px;color:#344158}
+.notification-menu-heading .text-link{font-size:10px}
+.notification-item{display:grid;width:100%;gap:5px;text-align:left;padding:12px 15px;border:0;border-bottom:1px solid #f0f2f6;background:#fff;cursor:pointer}
+.notification-item:hover{background:#f8faff}
+.notification-item.unread{background:#f5f8ff}
+.notification-item strong{font-size:11px;color:#344158}
+.notification-item span{font-size:10px;line-height:1.5;color:#68758a}
+.notification-item small{font-size:9px;color:#9aa3b2}
+.notification-empty{padding:20px;text-align:center;font-size:11px;color:#929bad}
