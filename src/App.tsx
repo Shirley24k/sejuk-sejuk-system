@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, AirVent, ArrowUpRight, BarChart3, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
+import { Activity, AirVent, Bell, ArrowUpRight, BarChart3, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Session } from '@supabase/supabase-js';
 import StatCard from './components/StatCard';
@@ -8,8 +8,8 @@ import Login from './components/Login';
 import { getCurrentProfile, signOut, type UserProfile } from './lib/authService';
 import { askOperationsAssistant } from './lib/ai';
 import { hasSupabase, supabase } from './lib/supabase';
-import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAuditLogs, fetchOrders, fetchTechnicians, submitCompletionReport, updateAiAlertStatus } from './lib/orderService';
-import type { AiAlert, AiMessage, AuditEntry, OrderStatus, Role, ServiceAttachment, ServiceOrder, ServiceType, Technician } from './types';
+import { assignOrder, changeOrderStatus, createOrder as saveOrder, fetchAuditLogs, fetchOrders, fetchTechnicians, fetchNotifications, markNotificationRead, markAllNotificationsRead, submitCompletionReport, updateAiAlertStatus } from './lib/orderService';
+import type { AiAlert, AiMessage, AuditEntry, NotificationItem, OrderStatus, Role, ServiceAttachment, ServiceOrder, ServiceType, Technician } from './types';
 
 const statuses: OrderStatus[] = ['New', 'Assigned', 'In Progress', 'Job Done', 'Reviewed', 'Closed'];
 const serviceTypes: ServiceType[] = ['Aircond cleaning', 'Repair', 'Installation', 'Gas refill', 'Inspection'];
@@ -84,6 +84,9 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
   const [team, setTeam] = useState<Technician[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [alertBusyId, setAlertBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -105,10 +108,12 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     if (showSpinner) setLoading(true);
     setLoadError('');
     try {
-      const [nextOrders, nextTeam, nextAudit] = await Promise.all([fetchOrders(), fetchTechnicians(), role === 'Technician' ? Promise.resolve([]) : fetchAuditLogs()]);
+      const [nextOrders, nextTeam, nextAudit, notificationResult] = await Promise.all([fetchOrders(), fetchTechnicians(), role === 'Technician' ? Promise.resolve([]) : fetchAuditLogs(), role === 'Technician' ? Promise.resolve({ notifications: [], unreadCount: 0 }) : fetchNotifications()]);
       setOrders(nextOrders);
       setTeam(nextTeam);
       setAudit(nextAudit);
+      setNotifications(notificationResult.notifications);
+      setUnreadNotifications(notificationResult.unreadCount);
       setSelected((current) => current ? nextOrders.find((order) => order.databaseId === current.databaseId) ?? null : null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to load operational data.');
@@ -132,6 +137,27 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     const key = date.toDateString();
     return { name: date.toLocaleDateString('en-MY', { weekday: 'short' }), jobs: orders.filter((order) => new Date(order.createdAt).toDateString() === key).length };
   });
+
+  async function openNotification(item: NotificationItem) {
+    try {
+      if (!item.isRead) {
+        await markNotificationRead(item.id);
+        setNotifications((current) => current.map((n) => n.id === item.id ? { ...n, isRead: true } : n));
+        setUnreadNotifications((count) => Math.max(0, count - 1));
+      }
+      const order = orders.find((entry) => entry.databaseId === item.orderId);
+      if (order) { setSelected(order); setAssignTo(order.technicianId ?? ''); setPage('Orders'); }
+      setNotificationsOpen(false);
+    } catch (error) { notify(error instanceof Error ? error.message : 'Unable to open notification.'); }
+  }
+
+  async function readAllNotifications() {
+    try {
+      await markAllNotificationsRead();
+      setNotifications((current) => current.map((item) => ({ ...item, isRead: true })));
+      setUnreadNotifications(0);
+    } catch (error) { notify(error instanceof Error ? error.message : 'Unable to update notifications.'); }
+  }
 
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 3200); };
   const visibleNav = role === 'Technician'
@@ -272,7 +298,7 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
     </aside>
     {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation"/>}
     <main className="main-area">
-      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-toggle" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{page}</strong></div></div><div className="topbar-right"><div className="role-switch"><ShieldCheck size={16}/><span>{role}</span><ChevronDown size={14}/></div></div></header>
+      <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-toggle" onClick={() => setMobileNav(true)}><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>{page}</strong></div></div><div className="topbar-right">{role !== 'Technician' && <div className="notification-wrap"><button className="icon-btn notification-trigger" aria-label="Notifications" onClick={() => setNotificationsOpen((open) => !open)}><Bell size={18}/>{unreadNotifications > 0 && <span className="notification-count">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notification-menu"><div className="notification-menu-heading"><strong>Notifications</strong><button className="text-link" disabled={unreadNotifications === 0} onClick={() => void readAllNotifications()}>Mark all read</button></div>{notifications.length === 0 ? <p className="notification-empty">No notifications yet.</p> : notifications.map((item) => <button key={item.id} className={`notification-item ${item.isRead ? '' : 'unread'}`} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.message}</span><small>{item.orderNo} · {timeLabel(item.createdAt)}</small></button>)}</div>}</div>}<div className="role-switch"><ShieldCheck size={16}/><span>{role}</span><ChevronDown size={14}/></div></div></header>
       <div className="page-content">
         <div className="page-heading"><div><p className="eyebrow">{new Date().toLocaleDateString('en-MY', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p><h1>{page === 'Overview' ? `Good day, ${profile.full_name.split(' ')[0]} 👋` : page}</h1><p className="heading-sub">{page === 'Overview' ? 'Here’s what’s happening across your service operations.' : page === 'AI Assistant' ? 'Ask questions about your service operations using live business data.' : page === 'Orders' ? 'Manage service requests, assignments and job progress.' : page === 'My Jobs' ? 'Your assigned service jobs, ready for the field.' : page === 'Technicians' ? 'Your technician team and current workload.' : 'A traceable history of important system actions.'}</p></div>{role === 'Admin' && page !== 'AI Assistant' && <button className="primary-btn" onClick={() => setShowCreate(true)}><Plus size={17}/> Create order</button>}</div>
         {loadError && <div className="data-error" role="alert"><strong>Unable to load live data.</strong><span>{loadError}</span><button className="secondary-btn" onClick={() => void refreshData(true)}>Retry</button></div>}
