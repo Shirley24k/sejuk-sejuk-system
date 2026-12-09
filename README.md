@@ -46,6 +46,17 @@ This separates the user interface, business rules and data access, while keeping
 
 **AI Workflow Supervisor** applies deterministic checks to completed jobs, including high extra charges, missing evidence and payment mismatches. Gemini can add context and suggested follow-up actions, but it cannot override the rule-based findings. If Gemini is unavailable, the deterministic checks and alerts still work.
 
+### Supported AI query types
+
+The AI Operations Query window is intended for operational questions in these supported areas:
+
+- **Job counts and status:** for example, “How many jobs are active?”
+- **Technician performance and workload:** for example, “Which technician might be overloaded this week?” or “Which technician completed the most jobs?”
+- **Completed-job revenue:** for example, “What is our recorded revenue?”
+- **Date-range comparisons and insights:** questions that compare operational results across supported periods.
+
+The query window is designed around these predefined operational topics rather than unrestricted access to every database table or field.
+
 ## Challenges and assumptions
 
 - Enforcing role-based access consistently across the frontend, API and database.
@@ -58,5 +69,33 @@ This separates the user interface, business rules and data access, while keeping
 
 - WhatsApp messages open as pre-filled links; a user must review and press **Send**. Automatic delivery and message-status tracking are not implemented.
 - AI Operations Query supports defined query types, not unrestricted questions about the database.
+- AI answers depend on the records returned by the supported backend queries and should be checked against source records before important business decisions.
 - Workload insights do not account for working hours, leave, job complexity or individual capacity.
+- The AI Workflow Supervisor combines deterministic rules with Gemini-generated context; it is not a substitute for manager review.
 - Further security, permission and operational testing is needed before using the system with real company data.
+
+## Assessment reflection
+
+### Easiest module
+
+The **Admin Portal – Order Submission (Module 1)** was the easiest module to develop. Its main workflow is relatively straightforward: the Admin enters the service order information and submits it for the next step in the service process.
+
+### Hardest module
+
+The **AI module – Operations Query Window** was the hardest module to develop. It required multiple rounds of tuning to improve how natural-language questions were interpreted and how the system returned useful answers grounded in operational data. Defining supported query types and ensuring that the AI worked within the application's controlled data-access approach also made this module more challenging.
+
+### What I would improve in a real production system
+
+If this system were developed further for real production use, I would prioritize these features to reduce manual coordination and improve the customer and technician experience:
+
+- **Automatic WhatsApp notifications:** Integrate the WhatsApp Business Platform/API so technician assignment, job-status and completion messages can be sent automatically using approved message templates, instead of requiring staff to open WhatsApp and press **Send** manually. The system could also record delivery status and retry eligible failed messages.
+- **Customer self-service portal with appointment booking:** Allow customers to securely view their service history and current job status, request or schedule service appointments, select from available appointment slots, and receive booking confirmations and reminders. Appointment requests would be reflected in the operations system for staff to manage.
+- **Automatic technician assignment:** Automatically recommend or assign a technician when a new job is created, based on each technician's current workload, availability, service area and relevant skills. Admins should be able to review or override the recommendation when necessary.
+
+Together, these improvements would automate more of the communication and scheduling process, balance technician workloads and give customers greater control over booking their service appointments.
+
+### Use of AI development tools
+
+I used **ChatGPT connected to the project's GitHub repository** to work directly with the codebase. This allowed me to ask ChatGPT to make code and documentation changes in the repository, review implementation tasks and help refine features through iterative development.
+
+The development process remained iterative: I tested the changes, shared issues or screenshots when something did not work as expected, and used ChatGPT to help investigate and adjust the implementation. Changes were organized through GitHub branches and pull requests so they could be reviewed and tested before being merged into the main branch.
