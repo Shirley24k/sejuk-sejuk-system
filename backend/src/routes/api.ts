@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { Response } from 'express';
+import type { Response as ExpressResponse } from 'express';
 import type { AuthedRequest } from '../types.js';
 import { withUserDb } from '../db/user-context.js';
 import { allowRoles, authenticate } from '../middleware/auth.js';
@@ -43,7 +43,7 @@ function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?:
   return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}` };
 }
 
-api.get('/profile', (req: AuthedRequest, res: Response) => res.json({ profile:req.profile }));
+api.get('/profile', (req: AuthedRequest, res: ExpressResponse) => res.json({ profile:req.profile }));
 api.get('/orders', async (req: AuthedRequest, res, next) => { try { const rows = await withUserDb(req.authUser!.id,req.accessToken!,async db => (await db.query(`${orderSelect} order by o.created_at desc`)).rows); res.json({ orders:rows.map(mapOrder) }); } catch(e){next(e);} });
 api.get('/technicians', async (req: AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query('select t.profile_id as id, p.full_name as name, p.phone, p.branch, t.employee_id, t.hourly_rate, t.availability_status from public.technicians t join public.profiles p on p.id=t.profile_id where p.is_active=true order by p.full_name')).rows);res.json({technicians:rows.map((r:any)=>({id:r.id,name:r.name,phone:r.phone??'',branch:r.branch}))});}catch(e){next(e);}});
 api.get('/audit', allowRoles('Admin','Manager'), async(req:AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query(`select a.id,a.order_id,a.action,a.actor_name,a.created_at,o.order_no from public.audit_logs a left join public.orders o on o.id=a.order_id order by a.created_at desc limit 100`)).rows);res.json({audit:rows.map((r:any)=>({id:r.id,orderId:r.order_no??r.order_id??'System',action:r.action,actor:r.actor_name??'User',at:r.created_at}))});}catch(e){next(e);}});
