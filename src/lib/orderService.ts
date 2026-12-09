@@ -36,13 +36,16 @@ export async function fetchAuditLogs() {
   const result = await apiRequest<{ audit: Array<{id:string;orderId:string;action:string;actor:string;at:string}> }>('/audit');
   return result.audit;
 }
-export async function createOrder(input: CreateOrderInput): Promise<ServiceOrder> {
-  const result = await apiRequest<{ order: ServiceOrder }>('/orders', { method:'POST', body:JSON.stringify(input) });
-  return result.order;
+export interface AssignmentResult {
+  order: ServiceOrder;
+  technicianWhatsappUrl: string | null;
+  technicianWhatsappWarning: string | null;
 }
-export async function assignOrder(order: ServiceOrder, technicianId: string, _technicianName: string): Promise<ServiceOrder> {
-  const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/assignment`, { method:'PATCH', body:JSON.stringify({technicianId}) });
-  return result.order;
+export async function createOrder(input: CreateOrderInput): Promise<AssignmentResult> {
+  return apiRequest<AssignmentResult>('/orders', { method:'POST', body:JSON.stringify(input) });
+}
+export async function assignOrder(order: ServiceOrder, technicianId: string, _technicianName: string): Promise<AssignmentResult> {
+  return apiRequest<AssignmentResult>(`/orders/${order.databaseId}/assignment`, { method:'PATCH', body:JSON.stringify({technicianId}) });
 }
 export async function changeOrderStatus(order: ServiceOrder, status: OrderStatus): Promise<ServiceOrder> {
   const result = await apiRequest<{ order: ServiceOrder }>(`/orders/${order.databaseId}/status`, { method:'PATCH', body:JSON.stringify({status}) });
