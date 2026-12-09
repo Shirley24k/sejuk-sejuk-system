@@ -75,7 +75,8 @@ api.get('/audit', allowRoles('Admin','Manager'), async(req:AuthedRequest,res,nex
 api.get('/notifications', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
   try {
     const result = await withUserDb(req.authUser!.id, req.accessToken!, async db => db.query(
-      `select n.id, n.notification_type, n.title, n.message, n.order_id, o.order_no, n.is_read, n.created_at
+      `select n.id, n.notification_type, n.title, n.message, n.order_id, o.order_no, n.is_read, n.created_at,
+         (select count(*) from public.notifications unread where unread.recipient_id = $1 and unread.is_read = false) as unread_count
        from public.notifications n left join public.orders o on o.id = n.order_id
        where n.recipient_id = $1 order by n.created_at desc limit 50`,
       [req.authUser!.id],
@@ -83,7 +84,7 @@ api.get('/notifications', allowRoles('Admin','Manager'), async (req: AuthedReque
     res.json({ notifications: result.rows.map((row: any) => ({
       id: row.id, type: row.notification_type, title: row.title, message: row.message,
       orderId: row.order_id, orderNo: row.order_no, isRead: row.is_read, createdAt: row.created_at,
-    })), unreadCount: result.rows.filter((row: any) => !row.is_read).length });
+    })), unreadCount: Number(result.rows[0]?.unread_count ?? 0) });
   } catch (error) { next(error); }
 });
 api.patch('/notifications/:id/read', allowRoles('Admin','Manager'), async (req: AuthedRequest, res, next) => {
