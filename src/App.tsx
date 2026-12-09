@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, AirVent, ArrowUpRight, BarChart3, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, Plus, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
+import { Activity, AirVent, ArrowUpRight, BarChart3, Bot, CalendarDays, Check, CheckCircle2, ChevronDown, ClipboardList, Clock3, LayoutDashboard, LogOut, Menu, MessageCircle, Plus, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Users, Wrench, X } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { Session } from '@supabase/supabase-js';
 import StatCard from './components/StatCard';
