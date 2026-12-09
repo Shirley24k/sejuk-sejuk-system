@@ -106,3 +106,29 @@
 .notification-item span{font-size:10px;line-height:1.5;color:#68758a}
 .notification-item small{font-size:9px;color:#9aa3b2}
 .notification-empty{padding:20px;text-align:center;font-size:11px;color:#929bad}
+
+
+.completion-amount-summary {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--surface-muted, #f8fafc);
+}
+.completion-amount-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+}
+.completion-amount-summary span {
+  color: var(--muted, #64748b);
+  font-size: 13px;
+}
+.completion-amount-summary strong {
+  color: var(--text, #172033);
+  font-size: 16px;
+  font-weight: 700;
+}
