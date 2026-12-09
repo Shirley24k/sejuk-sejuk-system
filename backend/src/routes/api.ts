@@ -44,6 +44,30 @@ function buildCompletionWhatsAppUrl(order: any): { url: string | null; warning?:
   return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}` };
 }
 
+
+function buildTechnicianAssignmentWhatsAppUrl(order: any, rawPhone: string | null | undefined): { url: string | null; warning: string | null } {
+  let phone = String(rawPhone ?? '').replace(/\\D/g, '');
+  if (phone.startsWith('00')) phone = phone.slice(2);
+  if (phone.startsWith('0')) phone = `60${phone.slice(1)}`;
+  if (!/^\\d{8,15}$/.test(phone)) {
+    return { url: null, warning: 'The technician phone number is missing or invalid. The order was saved, but WhatsApp could not be opened.' };
+  }
+  const message = [
+    `Hi ${order.technicianName ?? 'there'},`,
+    '',
+    `You have been assigned service order ${order.id}.`,
+    `Customer: ${order.customerName}`,
+    `Customer phone: ${order.phone}`,
+    `Service address: ${order.address}`,
+    `Service type: ${order.serviceType}`,
+    `Problem: ${order.problem}`,
+    ...(order.adminNotes ? [`Admin notes: ${order.adminNotes}`] : []),
+    '',
+    'Please review the job details and update the system when you start and complete the work.',
+  ].join('\\n');
+  return { url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`, warning: null };
+}
+
 api.get('/profile', (req: AuthedRequest, res: ExpressResponse) => res.json({ profile:req.profile }));
 api.get('/orders', async (req: AuthedRequest, res, next) => { try { const rows = await withUserDb(req.authUser!.id,req.accessToken!,async db => (await db.query(`${orderSelect} order by o.created_at desc`)).rows); res.json({ orders:rows.map(mapOrder) }); } catch(e){next(e);} });
 api.get('/technicians', async (req: AuthedRequest,res,next)=>{try{const rows=await withUserDb(req.authUser!.id,req.accessToken!,async db=>(await db.query('select t.profile_id as id, p.full_name as name, p.phone, p.branch, t.employee_id, t.hourly_rate, t.availability_status from public.technicians t join public.profiles p on p.id=t.profile_id where p.is_active=true order by p.full_name')).rows);res.json({technicians:rows.map((r:any)=>({id:r.id,name:r.name,phone:r.phone??'',branch:r.branch}))});}catch(e){next(e);}});
@@ -83,8 +107,59 @@ api.patch('/notifications/read-all', allowRoles('Admin','Manager'), async (req: 
 });
 
 const createSchema=z.object({customerName:z.string().trim().min(1).max(160),phone:z.string().trim().min(3).max(40),address:z.string().trim().min(5).max(500),problem:z.string().trim().min(3).max(3000),serviceType:z.enum(serviceTypes),quotedPrice:z.number().finite().min(0),technicianId:z.string().uuid().nullable(),adminNotes:z.string().max(3000).optional().default('')});
-api.post('/orders',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const input=createSchema.parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{if(input.technicianId){const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[input.technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});}const customer=await db.query('insert into public.customers(name,phone,address) values($1,$2,$3) returning id',[input.customerName,input.phone,input.address]);const orderNo=`SS-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;const inserted=await db.query(`insert into public.orders(order_no,customer_id,technician_id,problem_description,service_type,quoted_price,admin_notes,status,created_by,assigned_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $3::uuid is null then null else now() end) returning id`,[orderNo,customer.rows[0].id,input.technicianId,input.problem,input.serviceType,input.quotedPrice,input.adminNotes||null,input.technicianId?'Assigned':'New',req.authUser!.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[inserted.rows[0].id,'Service order created',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,inserted.rows[0].id);});res.status(201).json({order});}catch(e){next(e);}});
-api.patch('/orders/:id/assignment',allowRoles('Admin'),async(req:AuthedRequest,res,next)=>{try{const {technicianId}=z.object({technicianId:z.string().uuid()}).parse(req.body);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const t=await db.query("select t.profile_id from public.technicians t join public.profiles p on p.id=t.profile_id where t.profile_id=$1 and p.is_active=true and p.role='Technician' and t.availability_status='Available'",[technicianId]);if(!t.rowCount)throw Object.assign(new Error('Selected technician is not active.'),{status:400});const updated=await db.query("update public.orders set technician_id=$1,status='Assigned',assigned_at=now(),updated_at=now() where id=$2 and status in ('New','Assigned') returning id",[technicianId,req.params.id]);if(!updated.rowCount)throw Object.assign(new Error('Only New or Assigned orders can be assigned.'),{status:409});await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,'Technician assigned',req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
+api.post('/orders', allowRoles('Admin'), async (req: AuthedRequest, res, next) => {
+  try {
+    const input = createSchema.parse(req.body);
+    const result = await withUserDb(req.authUser!.id, req.accessToken!, async db => {
+      if (input.technicianId) {
+        const technician = await db.query(
+          "select t.profile_id, p.phone from public.technicians t join public.profiles p on p.id = t.profile_id where t.profile_id = $1 and p.is_active = true and p.role = 'Technician' and t.availability_status = 'Available'",
+          [input.technicianId],
+        );
+        if (!technician.rowCount) throw Object.assign(new Error('Selected technician is not active.'), { status: 400 });
+      }
+      const customer = await db.query('insert into public.customers(name,phone,address) values($1,$2,$3) returning id', [input.customerName, input.phone, input.address]);
+      const orderNo = `SS-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
+      const inserted = await db.query(
+        `insert into public.orders(order_no,customer_id,technician_id,problem_description,service_type,quoted_price,admin_notes,status,created_by,assigned_at)
+         values($1,$2,$3,$4,$5,$6,$7,$8,$9,case when $3::uuid is null then null else now() end) returning id`,
+        [orderNo, customer.rows[0].id, input.technicianId, input.problem, input.serviceType, input.quotedPrice, input.adminNotes || null, input.technicianId ? 'Assigned' : 'New', req.authUser!.id],
+      );
+      await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)', [inserted.rows[0].id, 'Service order created', req.authUser!.id, req.profile!.full_name]);
+      const order = await loadOrder(db, inserted.rows[0].id);
+      const technician = input.technicianId
+        ? await db.query('select phone from public.profiles where id = $1', [input.technicianId])
+        : null;
+      return { order, technicianPhone: technician?.rows[0]?.phone ?? null };
+    });
+    const whatsapp = result.order.technicianId
+      ? buildTechnicianAssignmentWhatsAppUrl(result.order, result.technicianPhone)
+      : { url: null, warning: null };
+    res.status(201).json({ order: result.order, technicianWhatsappUrl: whatsapp.url, technicianWhatsappWarning: whatsapp.warning });
+  } catch (error) { next(error); }
+});
+
+api.patch('/orders/:id/assignment', allowRoles('Admin'), async (req: AuthedRequest, res, next) => {
+  try {
+    const { technicianId } = z.object({ technicianId: z.string().uuid() }).parse(req.body);
+    const result = await withUserDb(req.authUser!.id, req.accessToken!, async db => {
+      const technician = await db.query(
+        "select t.profile_id, p.phone from public.technicians t join public.profiles p on p.id = t.profile_id where t.profile_id = $1 and p.is_active = true and p.role = 'Technician' and t.availability_status = 'Available'",
+        [technicianId],
+      );
+      if (!technician.rowCount) throw Object.assign(new Error('Selected technician is not active.'), { status: 400 });
+      const updated = await db.query(
+        "update public.orders set technician_id = $1, status = 'Assigned', assigned_at = now(), updated_at = now() where id = $2 and status in ('New','Assigned') returning id",
+        [technicianId, req.params.id],
+      );
+      if (!updated.rowCount) throw Object.assign(new Error('Only New or Assigned orders can be assigned.'), { status: 409 });
+      await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)', [req.params.id, 'Technician assigned', req.authUser!.id, req.profile!.full_name]);
+      return { order: await loadOrder(db, req.params.id), technicianPhone: technician.rows[0].phone ?? null };
+    });
+    const whatsapp = buildTechnicianAssignmentWhatsAppUrl(result.order, result.technicianPhone);
+    res.json({ order: result.order, technicianWhatsappUrl: whatsapp.url, technicianWhatsappWarning: whatsapp.warning });
+  } catch (error) { next(error); }
+});
 api.patch('/orders/:id/status',async(req:AuthedRequest,res,next)=>{try{const status=z.enum(['In Progress','Reviewed','Closed']).parse(req.body.status);const order=await withUserDb(req.authUser!.id,req.accessToken!,async db=>{const old=await db.query('select id,status,technician_id from public.orders where id=$1 for update',[req.params.id]);if(!old.rowCount)throw Object.assign(new Error('Order not found.'),{status:404});const current=old.rows[0].status;const allowed=req.profile!.role==='Technician'?current==='Assigned'&&status==='In Progress':req.profile!.role==='Manager'?((current==='Job Done'&&status==='Reviewed')||(current==='Reviewed'&&status==='Closed')):false;if(!allowed)throw Object.assign(new Error('This status transition is not permitted for your role.'),{status:403});if(req.profile!.role==='Manager'&&(status==='Reviewed'||status==='Closed')){const unresolved=await db.query("select id from public.ai_alerts where order_id=$1 and status <> 'Resolved' limit 1",[req.params.id]);if(unresolved.rowCount)throw Object.assign(new Error('Resolve all AI workflow alerts for this order before approving or closing it.'),{status:409});}if(req.profile!.role==='Technician'){const linked=await db.query('select profile_id from public.technicians where profile_id=$1 and profile_id=$2',[old.rows[0].technician_id,req.authUser!.id]);if(!linked.rowCount)throw Object.assign(new Error('You can only start your own assigned jobs.'),{status:403});}await db.query("update public.orders set status=$1::public.order_status,started_at=case when $1::public.order_status='In Progress'::public.order_status then now() else started_at end,reviewed_at=case when $1::public.order_status='Reviewed'::public.order_status then now() else reviewed_at end,closed_at=case when $1::public.order_status='Closed'::public.order_status then now() else closed_at end,updated_at=now() where id=$2",[status,req.params.id]);await db.query('insert into public.audit_logs(order_id,action,actor_id,actor_name) values($1,$2,$3,$4)',[req.params.id,`Status changed to ${status}`,req.authUser!.id,req.profile!.full_name]);return loadOrder(db,req.params.id);});res.json({order});}catch(e){next(e);}});
 const attachmentSchema = z.object({
   storagePath: z.string().min(1).max(1000),
