@@ -54,7 +54,7 @@ export async function changeOrderStatus(order: ServiceOrder, status: OrderStatus
 
 export async function submitCompletionReport(
   order: ServiceOrder,
-  input: { workDone: string; extraCharges: number; remarks: string; attachments: File[] },
+  input: { workDone: string; extraCharges: number; remarks: string; paymentAmount: number; paymentMethod: 'Cash' | 'Bank transfer' | 'Card' | 'E-wallet' | 'Other' | null; attachments: File[] },
 ): Promise<CompletionSubmissionResult> {
   if (!supabase) throw new Error('Supabase is not configured.');
   if (input.attachments.length > maxEvidenceFiles) {
@@ -103,6 +103,8 @@ export async function submitCompletionReport(
         workDone: input.workDone,
         extraCharges: input.extraCharges,
         remarks: input.remarks,
+        paymentAmount: input.paymentAmount,
+        paymentMethod: input.paymentMethod,
         attachments,
       }),
     });
