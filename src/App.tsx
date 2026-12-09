@@ -108,7 +108,6 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
   const [completionPaymentAmount, setCompletionPaymentAmount] = useState('0');
   const [completionPaymentMethod, setCompletionPaymentMethod] = useState('Cash');
   const liveFinalAmount = selected ? selected.quotedPrice + Math.max(0, Number(completionExtraCharges) || 0) : 0;
-  const liveBalanceDue = Math.max(0, liveFinalAmount - Math.max(0, Number(completionPaymentAmount) || 0));
 
   useEffect(() => {
     setCompletionExtraCharges('0');
@@ -373,10 +372,8 @@ function OperationsApp({ profile, onSignOut }: { profile: UserProfile; onSignOut
         <h3>Submit service completion</h3>
         <label>Work done<textarea name="workDone" required placeholder="Describe the work performed…"/></label>
         <label>Extra charges (RM)<input name="extra" type="number" min="0" step="0.01" value={completionExtraCharges} onChange={(event) => setCompletionExtraCharges(event.target.value)}/></label>
-        <div className="completion-amount-summary"><div><span>Final amount</span><strong>{money(liveFinalAmount)}</strong></div></div>
         <label>Payment received (RM)<input name="paymentAmount" type="number" min="0" max={liveFinalAmount} step="0.01" value={completionPaymentAmount} onChange={(event) => setCompletionPaymentAmount(event.target.value)}/></label>
         <label>Payment method<select name="paymentMethod" value={completionPaymentMethod} onChange={(event) => setCompletionPaymentMethod(event.target.value)} disabled={Number(completionPaymentAmount) <= 0}><option>Cash</option><option>Bank transfer</option><option>Card</option><option>E-wallet</option><option>Other</option></select></label>
-        <div className="completion-amount-summary"><div><span>Balance due</span><strong>{money(liveBalanceDue)}</strong></div></div>
         <label>Remarks<textarea name="remarks" placeholder="Additional notes…"/></label>
         <div className="evidence-section">
           <div className="evidence-heading"><strong>Service evidence</strong><span>{completionFiles.length}/6 files</span></div>
