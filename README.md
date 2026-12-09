@@ -149,7 +149,7 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - Multi-step order operations run inside PostgreSQL transactions.
 - PostgreSQL RLS is enabled and remains active because the API executes requests as the `authenticated` database role with the verified user's claims.
 - The service-role key is used only inside the isolated server-side AI Workflow Supervisor service; ordinary API requests continue to use authenticated-user database access.
-- Gemini receives the question for intent classification; it does not receive database credentials or generate executable SQL. The backend maps supported intents to fixed parameterized queries.
+- Gemini receives the user's question for intent classification and receives the resulting database records for natural-language answer generation. It does not receive database credentials or generate executable SQL. The backend validates the structured classification and maps supported query capabilities to fixed, parameterized SQL.
 
 ## Implemented workflow features
 
@@ -159,6 +159,65 @@ All `/api` routes except `/health` require `Authorization: Bearer <Supabase acce
 - A Manager cannot review/approve a `Job Done` order or close a `Reviewed` order while any associated AI alert remains unresolved (`Open` or `Acknowledged`). The frontend disables the relevant action and shows a hover tooltip; the Express API independently enforces the same rule.
 - The AI Workflow Supervisor's eight functional test scenarios and end-to-end workflow were tested on the merged `main` branch.
 - After a Technician successfully submits a completion report, the API returns a customer-specific WhatsApp deep link with a pre-filled completion message. The Technician's browser opens WhatsApp so the Technician can review and manually send it. A missing/invalid phone number or blocked pop-up does not affect the saved completion.
+
+## AI Operations Query
+
+The AI Operations Query is available to Admin and Manager users through `POST /api/ai/query`. It uses Gemini to understand natural-language questions, while the Express backend remains responsible for authorization, validation, database access and query execution.
+
+### Request flow
+
+1. The user submits a natural-language operational question.
+2. Gemini classifies the question into a supported query capability and extracts relevant parameters such as reporting period, technician name and requested status.
+3. The backend validates the classification against deterministic checks and supported values. Unsupported or ambiguous requests are rejected rather than translated into arbitrary SQL.
+4. The backend executes a predefined, parameterized PostgreSQL query using the authenticated user's database context and existing RLS policies.
+5. Gemini receives only the retrieved records and generates the user-facing explanation. The answer-generation instructions require it to preserve database counts and statuses and not invent business facts.
+6. The frontend displays the answer and the returned records.
+
+Gemini does not receive database credentials and does not generate or execute SQL. The database query result is the source of truth; Gemini is used for language understanding and response phrasing.
+
+### Supported query capabilities
+
+- **Job counts and workflow status:** Count active jobs, completed jobs for a reporting period, or jobs in a specific workflow status.
+- **Technician assignment counts:** Count all jobs allocated to a named technician regardless of current status. If the user explicitly asks for a current status (for example, currently assigned or in progress), the backend applies that status filter separately.
+- **Technician performance:** Rank technicians by completed jobs or retrieve completed jobs for a named technician.
+- **Completed revenue:** Sum recorded final amounts for completed jobs in the requested period.
+- **Technician workload insight:** Compare each active technician's completed jobs during the requested period and current active jobs (Assigned and In Progress) against team averages.
+
+### Workflow status interpretation
+
+The natural-language status mapping follows the application's actual workflow:
+
+| User wording | Database status | Meaning |
+|---|---|---|
+| Waiting for review, waiting to review, awaiting manager approval, under review | `Job Done` | Technician submitted the completion report; manager review is pending |
+| Reviewed, approved, being reviewed | `Reviewed` | Manager has approved the completion report |
+| Closed | `Closed` | Manager has closed the job |
+
+The wording is interpreted by deterministic backend validation as well as the Gemini classification instructions, so the model cannot independently redefine workflow statuses.
+
+### Technician workload insight
+
+For a question such as **"Which technician might be overloaded this week?"**, the backend retrieves, for each active technician:
+
+- Jobs completed during the requested period.
+- Current active jobs in `Assigned` or `In Progress`.
+- Team-average completed jobs and team-average active jobs.
+
+The backend flags a potentially high workload when either the technician's completed-job count or current active-job count is more than 1.5 times the corresponding team average (with a positive active-job average for the active-workload comparison). Gemini explains the comparison using the returned records.
+
+This is an initial workload-imbalance heuristic, not a definitive capacity assessment. The system does not currently account for working hours, leave, job complexity, estimated duration or individual capacity, so the result should be treated as an indicator for review rather than proof that a technician is overloaded.
+
+### Reliability and limitations
+
+- Gemini classification and answer-generation requests have a 30-second per-request timeout and retry handling for selected transient provider/network failures.
+- Only supported query capabilities and validated parameters are accepted. Unsupported questions return an out-of-scope response.
+- Simple count and status answers are still phrased by Gemini using database results; they are not currently generated from backend response templates.
+- Reporting date boundaries currently use UTC. Adapt date calculations to the business timezone before relying on daily or weekly reports for operational decisions.
+- The workload heuristic uses completed-job counts and current active-job counts as proxies; it is not a substitute for technician scheduling or capacity planning.
+
+### Verification
+
+The user tested the supported job-count, status, technician assignment, technician-specific status and workload-insight questions locally and confirmed the expected behaviour. The workload insight test passed, including the completed-job and active-job comparison against team averages.
 
 ## AI Workflow Supervisor
 
