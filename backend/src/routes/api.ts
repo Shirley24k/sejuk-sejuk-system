@@ -326,12 +326,12 @@ function questionMatchesSupportedIntent(question: string, intent: typeof support
       return /\b(revenue|earnings|income|sales|total amount|sum|total collected)\b/.test(normalized);
     case 'technician_jobs_count':
       return mentionsJobs
-        && /\\b(how many|count|number of|total)\\b/.test(normalized)
+        && /\b(how many|count|number of|total)\b/.test(normalized)
         && Boolean(normalizedTechnicianName)
         && normalized.includes(normalizedTechnicianName);
     case 'technician_workload_insight':
-      return /\\b(overloaded|overload|workload|work load|capacity|too busy|busiest)\\b/.test(normalized)
-        && /\\b(technician|technicians|team)\\b/.test(normalized);
+      return /\b(overloaded|overload|workload|work load|capacity|too busy|busiest)\b/.test(normalized)
+        && /\b(technician|technicians|team)\b/.test(normalized);
     default:
       return false;
   }
