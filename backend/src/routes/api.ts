@@ -271,7 +271,7 @@ type SupportedOrderStatus = typeof supportedOrderStatuses[number];
 function resolveRequestedOrderStatus(question: string): SupportedOrderStatus | null {
   const normalized = question.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
   if (/\b(not yet assigned|not assigned|unassigned|new jobs?)\b/.test(normalized)) return 'New';
-  if (/\b(under review|awaiting review|awaiting approval|pending review|pending manager review|job done|completed but not reviewed|waiting for review)\b/.test(normalized)) return 'Job Done';
+  if (/\b(under review|awaiting review|awaiting approval|awaiting manager approval|pending review|pending manager review|job done|completed but not reviewed|waiting for review|waiting to review|waiting on review)\b/.test(normalized)) return 'Job Done';
   if (/\b(being reviewed|reviewed|in review|approved)\b/.test(normalized)) return 'Reviewed';
   if (/\b(in progress|ongoing|being worked on|currently working)\b/.test(normalized)) return 'In Progress';
   if (/\b(assigned|already assigned)\b/.test(normalized)) return 'Assigned';
