@@ -86,13 +86,16 @@ The **AI module – Operations Query Window** was the hardest module to develop.
 
 ### What I would improve in a real production system
 
-If this system were developed further for real production use, I would prioritize:
+If this system were developed further for real production use, I would prioritize features that reduce manual work and make the service experience more convenient for both staff and customers:
 
-- Expanding automated tests for role permissions, service-order workflows, payment handling and AI query scenarios.
-- Adding stronger production monitoring, structured error logging and alerts for API, database and AI-service failures.
-- Improving AI query coverage carefully, with clear validation, safe query handling and tests for unsupported or ambiguous questions.
-- Adding operational safeguards such as backup and recovery procedures, performance monitoring and documented incident-response steps.
-- Reviewing security and access controls regularly before onboarding real customer and business data.
+- **Automatic WhatsApp notifications:** Integrate the WhatsApp Business Platform/API so assignment, job-status and completion messages can be sent automatically using approved message templates, instead of asking staff to open WhatsApp and press **Send** manually. The system could also record delivery status and retry eligible failed messages.
+- **Customer self-service portal:** Allow customers to check their service-order status, view appointment details, access completion reports and evidence shared with them, and review payment or outstanding-balance information.
+- **Appointment scheduling and reminders:** Add a calendar for assigning service visits, checking technician availability and sending customers automatic appointment confirmations and reminders.
+- **Online payment integration:** Support secure online payment links or a payment gateway, automatically update payment records when transactions are confirmed, and issue digital receipts.
+- **Parts and inventory management:** Track commonly used spare parts, record parts consumed during a job, monitor stock levels and flag items that need replenishment.
+- **Customer feedback and service history:** Let customers rate completed jobs and provide comments, while keeping a history of previous services to support follow-up visits and recurring maintenance.
+
+These improvements would help turn the current service-order workflow into a more complete service management platform, with less manual coordination and a smoother customer experience.
 
 ### Use of AI development tools
 
