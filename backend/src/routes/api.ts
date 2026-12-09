@@ -11,9 +11,9 @@ import { getMalaysiaPeriodRange, inferAiClassification, inferAiPeriod, matchTech
 export const api = Router();
 api.use(authenticate);
 const serviceTypes = ['Aircond cleaning','Repair','Installation','Gas refill','Inspection'] as const;
-const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments, coalesce((select json_agg(json_build_object('id',aa.id,'order_id',aa.order_id,'order_no',o.order_no,'severity',aa.severity,'title',aa.title,'explanation',aa.explanation,'status',aa.status,'created_at',aa.created_at) order by aa.created_at desc) from public.ai_alerts aa where aa.order_id=o.id),'[]'::json) as ai_alerts from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
+const orderSelect = `select o.id, o.order_no, o.customer_id, o.technician_id, o.problem_description, o.service_type, o.quoted_price, o.admin_notes, o.status, o.created_at, o.completed_at, o.reviewed_at, c.name as customer_name, c.phone as customer_phone, c.address as customer_address, p.full_name as technician_name, p.phone as technician_phone, p.branch as technician_branch, sr.work_done, sr.extra_charges, sr.final_amount, sr.remarks, sr.submitted_at, coalesce((select sum(pay.amount) from public.payments pay where pay.order_id=o.id),0) as payment_received, (select pay.method from public.payments pay where pay.order_id=o.id order by pay.received_at desc limit 1) as payment_method, coalesce((select json_agg(json_build_object('storage_path',sa.storage_path,'file_name',sa.file_name,'mime_type',sa.mime_type,'size_bytes',sa.size_bytes) order by sa.created_at) from public.service_attachments sa where sa.order_id=o.id),'[]'::json) as attachments, coalesce((select json_agg(json_build_object('id',aa.id,'order_id',aa.order_id,'order_no',o.order_no,'severity',aa.severity,'title',aa.title,'explanation',aa.explanation,'status',aa.status,'created_at',aa.created_at) order by aa.created_at desc) from public.ai_alerts aa where aa.order_id=o.id),'[]'::json) as ai_alerts from public.orders o join public.customers c on c.id=o.customer_id left join public.technicians t on t.profile_id=o.technician_id left join public.profiles p on p.id=t.profile_id left join public.service_reports sr on sr.order_id=o.id`;
 function mapOrder(row: any) {
-  return { id:row.order_no, databaseId:row.id, customerName:row.customer_name, phone:row.customer_phone, address:row.customer_address, problem:row.problem_description, serviceType:row.service_type, quotedPrice:Number(row.quoted_price), technicianId:row.technician_id, technicianName:row.technician_name, adminNotes:row.admin_notes ?? '', status:row.status, createdAt:row.created_at, completedAt:row.completed_at ?? row.submitted_at, workDone:row.work_done ?? undefined, extraCharges:row.extra_charges == null ? undefined : Number(row.extra_charges), finalAmount:row.final_amount == null ? undefined : Number(row.final_amount), remarks:row.remarks ?? undefined, attachments:(row.attachments ?? []).map((a:any)=>({storagePath:a.storage_path,fileName:a.file_name,mimeType:a.mime_type ?? null,sizeBytes:a.size_bytes == null ? null : Number(a.size_bytes)})), attachmentNames:(row.attachments ?? []).map((a:any)=>a.file_name), aiAlerts:(row.ai_alerts ?? []), reviewedAt:row.reviewed_at ?? undefined };
+  return { id:row.order_no, databaseId:row.id, customerName:row.customer_name, phone:row.customer_phone, address:row.customer_address, problem:row.problem_description, serviceType:row.service_type, quotedPrice:Number(row.quoted_price), technicianId:row.technician_id, technicianName:row.technician_name, adminNotes:row.admin_notes ?? '', status:row.status, createdAt:row.created_at, completedAt:row.completed_at ?? row.submitted_at, workDone:row.work_done ?? undefined, extraCharges:row.extra_charges == null ? undefined : Number(row.extra_charges), finalAmount:row.final_amount == null ? undefined : Number(row.final_amount), paymentReceived:Number(row.payment_received ?? 0), paymentMethod:row.payment_method ?? undefined, balanceDue:row.final_amount == null ? undefined : Math.max(0, Number(row.final_amount) - Number(row.payment_received ?? 0)), remarks:row.remarks ?? undefined, attachments:(row.attachments ?? []).map((a:any)=>({storagePath:a.storage_path,fileName:a.file_name,mimeType:a.mime_type ?? null,sizeBytes:a.size_bytes == null ? null : Number(a.size_bytes)})), attachmentNames:(row.attachments ?? []).map((a:any)=>a.file_name), aiAlerts:(row.ai_alerts ?? []), reviewedAt:row.reviewed_at ?? undefined };
 }
 async function loadOrder(db: any, id: string) { const result = await db.query(`${orderSelect} where o.id=$1`, [id]); if (!result.rowCount) throw Object.assign(new Error('Order not found.'), { status:404 }); return mapOrder(result.rows[0]); }
 
@@ -174,6 +174,8 @@ const reportSchema = z.object({
   extraCharges: z.number().finite().min(0),
   remarks: z.string().max(3000).optional().default(''),
   attachments: z.array(attachmentSchema).max(6).default([]),
+  paymentAmount: z.number().finite().min(0).default(0),
+  paymentMethod: z.enum(['Cash', 'Bank transfer', 'Card', 'E-wallet', 'Other']).nullable().default(null),
 });
 
 api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedRequest, res, next) => {
@@ -220,10 +222,22 @@ api.post('/orders/:id/completion', allowRoles('Technician'), async (req: AuthedR
       }
 
       const finalAmount = Number(row.quoted_price) + input.extraCharges;
+      if (input.paymentAmount > finalAmount) {
+        throw Object.assign(new Error('Payment received cannot exceed the final amount.'), { status: 400 });
+      }
+      if (input.paymentAmount > 0 && !input.paymentMethod) {
+        throw Object.assign(new Error('Select a payment method when recording a payment.'), { status: 400 });
+      }
       await db.query(
         'insert into public.service_reports(order_id, technician_id, work_done, extra_charges, final_amount, remarks) values($1, $2, $3, $4, $5, $6)',
         [req.params.id, row.technician_id, input.workDone, input.extraCharges, finalAmount, input.remarks || null],
       );
+      if (input.paymentAmount > 0 && input.paymentMethod) {
+        await db.query(
+          'insert into public.payments(order_id, amount, method, received_by) values($1, $2, $3, $4)',
+          [req.params.id, input.paymentAmount, input.paymentMethod, req.authUser!.id],
+        );
+      }
 
       for (const attachment of input.attachments) {
         await db.query(
