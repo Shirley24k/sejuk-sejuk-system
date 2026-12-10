@@ -34,11 +34,13 @@ This separates the user interface, business rules and data access, while keeping
 - Role-based access for Admin, Manager and Technician.
 - Service order creation, technician assignment and job status tracking.
 - Private photo, video and document evidence uploads.
+- AI alerts on completion report.
 - Manager review controls that prevent approval or closure while related AI alerts remain unresolved.
 - Payment recording, final amount calculation and payment mismatch alerts.
 - Persistent Admin/Manager notifications and audit trail.
 - WhatsApp deep links for technician assignments and customer completion messages.
 - Dashboard showing completed jobs and technician performance.
+- AI assistant to interpret supported operation questions.
 
 ## How AI is integrated
 
