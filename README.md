@@ -44,11 +44,18 @@ This separates the user interface, business rules and data access, while keeping
 
 ## How AI is integrated
 
+### 1. AI Operations Query
+
 **AI Operations Query** uses Gemini to interpret supported natural-language questions. The backend validates the request, runs a predefined parameterized SQL query and provides the retrieved records to Gemini to generate a readable answer. Gemini does not generate or execute SQL.
 
-**AI Workflow Supervisor** applies deterministic checks to completed jobs, including high extra charges, missing evidence and payment mismatches. Gemini can add context and suggested follow-up actions, but it cannot override the rule-based findings. If Gemini is unavailable, the deterministic checks and alerts still work.
+How It Works
+- User Question – An Admin or Manager submits a question through the React frontend.
+- AI Classification – The Express backend sends the question to Gemini to identify the supported query intent, date range, and relevant filters.
+- Database Query – The backend validates Gemini's response and executes predefined SQL queries against PostgreSQL. Gemini does not generate or execute SQL directly.
+- Grounded AI Answer – The retrieved database records are sent to Gemini to generate a natural-language answer based only on the available data.
+- Display Result – The answer and relevant records are returned to the frontend.
 
-### Supported AI query types
+**Supported AI query types**
 
 The AI Operations Query window is intended for operational questions in these supported areas:
 
@@ -59,12 +66,31 @@ The AI Operations Query window is intended for operational questions in these su
 
 The query window is designed around these predefined operational topics rather than unrestricted access to every database table or field.
 
+### 2. AI Workflow Supervisor
+
+**AI Workflow Supervisor** applies deterministic checks to completed jobs, including high extra charges, missing evidence and payment mismatches. Gemini can add context and suggested follow-up actions, but it cannot override the rule-based findings. If Gemini is unavailable, the deterministic checks and alerts still work.
+
+The system uses deterministic business rules first, rather than asking Gemini to decide whether something is wrong.
+It currently checks three conditions:
+| Check |	What it detects |
+|---|---|
+| Payment mismatch |	Payment received does not match the final amount. |
+| Unusually high extra charges |	Extra charges reach or exceed the configured percentage of the quoted price. |
+| Missing attachments |	Completion report was submitted without supporting attachments. |
+
+Once the deterministic checks identify an issue, the system sends relevant information to Gemini:
+- Order number
+- Technician's work-completed description
+- Technician's remarks
+- Issues detected by the business rules
+Gemini then provides two things:
+1. Explanation – Why the detected issues deserve attention.
+2. Recommendation – A practical follow-up suggestion for the Admin or Manager.
+
 ## Challenges and assumptions
 
-- Enforcing role-based access consistently across the frontend, API and database.
-- Keeping multi-step order and payment operations consistent through database transactions.
-- Ensuring unresolved AI alerts block manager approval and closure on both the frontend and backend.
-- AI queries are limited to supported operational questions; database results remain the source of truth.
+- Preventing AI from directly accessing the database or generating and executing unrestricted SQL queries.
+- Ensuring that AI-generated responses were accurate and based on actual system data.
 - Technician workload is estimated using completed and active job counts, which are indicators rather than a full measure of capacity.
 
 ## Limitations
@@ -73,8 +99,6 @@ The query window is designed around these predefined operational topics rather t
 - AI Operations Query supports defined query types, not unrestricted questions about the database.
 - AI answers depend on the records returned by the supported backend queries and should be checked against source records before important business decisions.
 - Workload insights do not account for working hours, leave, job complexity or individual capacity.
-- The AI Workflow Supervisor combines deterministic rules with Gemini-generated context; it is not a substitute for manager review.
-- Further security, permission and operational testing is needed before using the system with real company data.
 
 ## Assessment reflection
 
