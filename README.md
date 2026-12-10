@@ -29,6 +29,8 @@ PostgreSQL Row Level Security (RLS) remains enabled. The API uses the verified u
 
 This separates the user interface, business rules and data access, while keeping authorization and important workflow checks on the server.
 
+<img width="951" height="597" alt="image" src="https://github.com/user-attachments/assets/5a791e55-0773-4d84-bd04-b4c3d0bb2f60" />
+
 ## Main features
 
 - Role-based access for Admin, Manager and Technician.
